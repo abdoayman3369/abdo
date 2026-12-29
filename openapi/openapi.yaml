@@ -1,0 +1,1597 @@
+openapi: 3.1.0
+info:
+  title: Retail Accounting API
+  version: 1.1.0
+  description: Multi-store clothing retail API. Send Authorization Bearer token and X-Store-Id. Invoice, payment, and settlement writes also send Idempotency-Key.
+servers:
+  - url: /api/v1
+paths:
+  /auth/register:
+    post:
+      summary: Register a store owner and first store
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthSession' }
+  /auth/login:
+    post:
+      summary: Login and issue a Sanctum token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Token issued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthSession' }
+  /auth/logout:
+    post:
+      summary: Revoke the current token
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Message' }
+  /auth/tokens:
+    get:
+      summary: List the current user's tokens
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Tokens
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Token' }
+  /auth/tokens/{id}:
+    delete:
+      summary: Revoke one of the current user's tokens
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Message' }
+  /auth/forgot-password:
+    post:
+      summary: Start password reset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        '200': { $ref: '#/components/responses/Message' }
+  /auth/reset-password:
+    post:
+      summary: Reset password and revoke tokens
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, token, password]
+              properties:
+                email: { type: string }
+                token: { type: string }
+                password: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/Message' }
+  /me:
+    get:
+      summary: Current user and memberships
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+  /stores:
+    get:
+      summary: Stores the user belongs to
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/StoreList' }
+  /stores/switch:
+    post:
+      summary: Set the current store
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [store_id]
+              properties:
+                store_id: { type: integer }
+      responses:
+        '200': { $ref: '#/components/responses/Store' }
+  /store:
+    get:
+      summary: Current store
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Store' }
+    put:
+      summary: Update current store settings
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StoreUpdate' }
+      responses:
+        '200': { $ref: '#/components/responses/Store' }
+  /users:
+    get:
+      summary: List store users
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Users
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/User' }
+    post:
+      summary: Attach a user to the current store
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserWrite' }
+      responses:
+        '201': { $ref: '#/components/responses/User' }
+  /users/{id}:
+    get:
+      summary: Show a store user
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: User and membership
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StoreUser' }
+    put:
+      summary: Update a store user
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserUpdate' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StoreUser' }
+    delete:
+      summary: Disable a store user
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Message' }
+  /users/{id}/issuing-policy:
+    get:
+      summary: Resolved issuing policy for a store user
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: Policy
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserIssuingPolicy' }
+    put:
+      summary: Update per-user issuing limits
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IssuingPolicy' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { type: object }
+  /roles:
+    get:
+      summary: List roles
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Roles
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Role' }
+  /roles/{id}/permissions:
+    get:
+      summary: Role permissions
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: Permissions
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RolePermissions' }
+    put:
+      summary: Replace role permissions
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [permissions]
+              properties:
+                permissions:
+                  type: array
+                  items: { type: string }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Role' }
+  /roles/{id}/issuing-policy:
+    put:
+      summary: Update a role issuing policy
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IssuingPolicy' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/IssuingPolicy' }
+  /categories:
+    get:
+      summary: List categories
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/CategoryList' }
+    post:
+      summary: Create category
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategoryWrite' }
+      responses:
+        '201': { $ref: '#/components/responses/Category' }
+  /categories/{id}:
+    put:
+      summary: Update category
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategoryWrite' }
+      responses:
+        '200': { $ref: '#/components/responses/Category' }
+    delete:
+      summary: Delete category
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Message' }
+  /brands:
+    get:
+      summary: List brands
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/BrandList' }
+    post:
+      summary: Create brand
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BrandWrite' }
+      responses:
+        '201': { $ref: '#/components/responses/Brand' }
+  /brands/{id}:
+    put:
+      summary: Update brand
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BrandWrite' }
+      responses:
+        '200': { $ref: '#/components/responses/Brand' }
+    delete:
+      summary: Delete brand
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Message' }
+  /products:
+    get:
+      summary: List products
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/ProductList' }
+    post:
+      summary: Create product
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProductWrite' }
+      responses:
+        '201': { $ref: '#/components/responses/Product' }
+  /products/{id}:
+    get:
+      summary: Show product
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Product' }
+    put:
+      summary: Update product
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProductWrite' }
+      responses:
+        '200': { $ref: '#/components/responses/Product' }
+    delete:
+      summary: Delete product
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Message' }
+  /variants:
+    get:
+      summary: List variants
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/VariantList' }
+    post:
+      summary: Create variant
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VariantWrite' }
+      responses:
+        '201': { $ref: '#/components/responses/Variant' }
+  /variants/lookup:
+    get:
+      summary: Lookup variant by barcode
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: barcode
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/Variant' }
+  /variants/{id}:
+    get:
+      summary: Show variant
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Variant' }
+    put:
+      summary: Update variant
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VariantWrite' }
+      responses:
+        '200': { $ref: '#/components/responses/Variant' }
+    delete:
+      summary: Delete variant
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Message' }
+  /manufacturers:
+    get:
+      summary: List manufacturers with علينا / لينا labels
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/ManufacturerList' }
+    post:
+      summary: Create manufacturer and post any opening balance
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ManufacturerWrite' }
+      responses:
+        '201': { $ref: '#/components/responses/Manufacturer' }
+  /manufacturers/{id}:
+    get:
+      summary: Show manufacturer
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Manufacturer' }
+    put:
+      summary: Update manufacturer
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ManufacturerWrite' }
+      responses:
+        '200': { $ref: '#/components/responses/Manufacturer' }
+    delete:
+      summary: Delete manufacturer
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Message' }
+  /manufacturers/{id}/statement:
+    get:
+      summary: Manufacturer statement
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: Statement
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Statement' }
+  /customers:
+    get:
+      summary: List customers with لينا / علينا labels
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/CustomerList' }
+    post:
+      summary: Create customer and post any opening balance
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CustomerWrite' }
+      responses:
+        '201': { $ref: '#/components/responses/Customer' }
+  /customers/{id}:
+    get:
+      summary: Show customer
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Customer' }
+    put:
+      summary: Update customer
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CustomerWrite' }
+      responses:
+        '200': { $ref: '#/components/responses/Customer' }
+    delete:
+      summary: Delete customer
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Message' }
+  /customers/{id}/statement:
+    get:
+      summary: Customer statement
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: Statement
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Statement' }
+  /invoices:
+    get:
+      summary: List invoices
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/InvoiceList' }
+    post:
+      summary: Create draft invoice or return
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InvoiceWrite' }
+      responses:
+        '201': { $ref: '#/components/responses/Invoice' }
+  /invoices/{id}:
+    get:
+      summary: Show invoice
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Invoice' }
+    put:
+      summary: Update draft invoice
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InvoiceWrite' }
+      responses:
+        '200': { $ref: '#/components/responses/Invoice' }
+    delete:
+      summary: Delete draft invoice
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Message' }
+  /invoices/{id}/submit:
+    post:
+      summary: Submit or post a draft
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InvoiceSubmit' }
+      responses:
+        '200': { $ref: '#/components/responses/Invoice' }
+  /invoices/{id}/approve:
+    post:
+      summary: Approve or reject a pending invoice
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InvoiceApprove' }
+      responses:
+        '200': { $ref: '#/components/responses/Invoice' }
+  /invoices/{id}/void:
+    post:
+      summary: Void with reversing entries
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/Invoice' }
+  /invoices/{id}/payments:
+    post:
+      summary: Record a payment against an invoice
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InvoicePaymentWrite' }
+      responses:
+        '201':
+          description: Payment recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InvoicePayment' }
+  /cashboxes:
+    get:
+      summary: List cashboxes
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/CashboxList' }
+    post:
+      summary: Create cashbox
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CashboxWrite' }
+      responses:
+        '201': { $ref: '#/components/responses/Cashbox' }
+  /cashboxes/{id}:
+    get:
+      summary: Show cashbox
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Cashbox' }
+    put:
+      summary: Update cashbox
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CashboxWrite' }
+      responses:
+        '200': { $ref: '#/components/responses/Cashbox' }
+    delete:
+      summary: Deactivate cashbox
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Message' }
+  /payments:
+    get:
+      summary: List payments
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/PaymentList' }
+    post:
+      summary: Create a payment. method=offset is rejected; use settlements.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PaymentWrite' }
+      responses:
+        '201': { $ref: '#/components/responses/Payment' }
+        '422':
+          description: Offset payments must use POST /settlements/offset
+  /settlements/offset:
+    post:
+      summary: Offset settlement for a customer, a manufacturer, or both
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OffsetWrite' }
+      responses:
+        '201':
+          description: Settled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Settlement' }
+  /expenses:
+    get:
+      summary: List expenses
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/ExpenseList' }
+    post:
+      summary: Post an expense
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ExpenseWrite' }
+      responses:
+        '201': { $ref: '#/components/responses/Expense' }
+  /expenses/{id}:
+    get:
+      summary: Show expense
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Expense' }
+    put:
+      summary: Void an expense
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/Expense' }
+    delete:
+      summary: Void an expense
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Expense' }
+  /shifts:
+    get:
+      summary: List shifts
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/ShiftList' }
+    post:
+      summary: Open a cash shift
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShiftOpen' }
+      responses:
+        '201': { $ref: '#/components/responses/Shift' }
+  /shifts/{id}:
+    get:
+      summary: Show shift
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Shift' }
+    put:
+      summary: Close a shift
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [actual_counted_cash]
+              properties:
+                actual_counted_cash: { type: number }
+                notes: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/Shift' }
+    delete:
+      summary: Shifts are closed with PUT
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '422': { $ref: '#/components/responses/Message' }
+  /reports/overview:
+    get:
+      summary: Sales, profit, receivables ليا, and payables عليا
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ReportFilters' }]
+      responses:
+        '200':
+          description: Overview
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OverviewReport' }
+  /reports/manufacturers:
+    get:
+      summary: Manufacturer stock value, quantities, ليا vs عليا, and aging
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ReportFilters' }]
+      responses:
+        '200':
+          description: Manufacturer report
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ManufacturerReportRow' }
+  /reports/receivables-payables:
+    get:
+      summary: Aging 0-30, 31-60, 61-90, 90+
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ReportFilters' }]
+      responses:
+        '200':
+          description: Aging
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReceivablesReport' }
+  /reports/inventory-movement:
+    get:
+      summary: Opening, purchased, sold, returns, closing, and low-stock alerts
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ReportFilters' }]
+      responses:
+        '200':
+          description: Inventory movement
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InventoryMovementReport' }
+  /reports/issuing-audit:
+    get:
+      summary: Who issued, approved, discounted, and voided invoices
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ReportFilters' }]
+      responses:
+        '200':
+          description: Issuing audit
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/IssuingAuditRow' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    Id:
+      in: path
+      name: id
+      required: true
+      schema: { type: integer }
+    ReportFilters:
+      in: query
+      name: from
+      schema: { type: string, format: date }
+  responses:
+    Message:
+      description: Message
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: object
+                properties:
+                  message: { type: string }
+    Store:
+      description: Store
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/Store' }
+    StoreList:
+      description: Stores
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: array
+                items: { $ref: '#/components/schemas/Store' }
+    User:
+      description: User
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/User' }
+    Category:
+      description: Category
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/Category' }
+    CategoryList:
+      description: Categories
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: array
+                items: { $ref: '#/components/schemas/Category' }
+    Brand:
+      description: Brand
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/Brand' }
+    BrandList:
+      description: Brands
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: array
+                items: { $ref: '#/components/schemas/Brand' }
+    Product:
+      description: Product
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/Product' }
+    ProductList:
+      description: Products
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: array
+                items: { $ref: '#/components/schemas/Product' }
+    Variant:
+      description: Variant
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/Variant' }
+    VariantList:
+      description: Variants
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: array
+                items: { $ref: '#/components/schemas/Variant' }
+    Manufacturer:
+      description: Manufacturer
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/Manufacturer' }
+    ManufacturerList:
+      description: Manufacturers
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: array
+                items: { $ref: '#/components/schemas/Manufacturer' }
+    Customer:
+      description: Customer
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/Customer' }
+    CustomerList:
+      description: Customers
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: array
+                items: { $ref: '#/components/schemas/Customer' }
+    Invoice:
+      description: Invoice
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/Invoice' }
+    InvoiceList:
+      description: Invoices
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: array
+                items: { $ref: '#/components/schemas/Invoice' }
+    Cashbox:
+      description: Cashbox
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/Cashbox' }
+    CashboxList:
+      description: Cashboxes
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: array
+                items: { $ref: '#/components/schemas/Cashbox' }
+    Payment:
+      description: Payment
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/Payment' }
+    PaymentList:
+      description: Payments
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: array
+                items: { $ref: '#/components/schemas/Payment' }
+    Expense:
+      description: Expense
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/Expense' }
+    ExpenseList:
+      description: Expenses
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: array
+                items: { $ref: '#/components/schemas/Expense' }
+    Shift:
+      description: Shift
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/Shift' }
+    ShiftList:
+      description: Shifts
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: array
+                items: { $ref: '#/components/schemas/Shift' }
+  schemas:
+    Money: { type: string, example: '100.00' }
+    RegisterRequest:
+      type: object
+      required: [name, email, password, store_name, store_code]
+      properties:
+        name: { type: string }
+        email: { type: string }
+        phone: { type: string }
+        password: { type: string }
+        store_name: { type: string }
+        store_code: { type: string }
+        store_phone: { type: string }
+        store_address: { type: string }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string }
+        password: { type: string }
+    AuthSession:
+      type: object
+      properties:
+        token: { type: string }
+        user: { $ref: '#/components/schemas/User' }
+        store: { $ref: '#/components/schemas/Store' }
+    Token:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        last_used_at: { type: string, nullable: true }
+        created_at: { type: string }
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: string }
+        phone: { type: string, nullable: true }
+        is_active: { type: boolean }
+        current_store_id: { type: integer, nullable: true }
+    Profile:
+      type: object
+      properties:
+        user: { $ref: '#/components/schemas/User' }
+        current_store_id: { type: integer }
+        memberships:
+          type: array
+          items: { type: object }
+    Store:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        code: { type: string }
+        phone: { type: string }
+        address: { type: string }
+        currency: { type: string }
+        fiscal_lock_date: { type: string, nullable: true }
+        is_active: { type: boolean }
+    StoreUpdate:
+      type: object
+      properties:
+        name: { type: string }
+        phone: { type: string }
+        address: { type: string }
+        receipt_header: { type: object }
+        fiscal_lock_date: { type: string, format: date }
+        allow_negative_stock: { type: boolean }
+        default_tax_rate: { type: number }
+    UserWrite:
+      type: object
+      required: [name, email, password, role_id]
+      properties:
+        name: { type: string }
+        email: { type: string }
+        phone: { type: string }
+        password: { type: string }
+        role_id: { type: integer }
+    UserUpdate:
+      type: object
+      properties:
+        name: { type: string }
+        phone: { type: string }
+        is_active: { type: boolean }
+        role_id: { type: integer }
+        status: { type: string, enum: [active, disabled] }
+    StoreUser:
+      type: object
+      properties:
+        user: { $ref: '#/components/schemas/User' }
+        membership: { type: object }
+    IssuingPolicy:
+      type: object
+      properties:
+        max_discount_percent: { type: number }
+        max_discount_amount: { type: number, nullable: true }
+        allow_credit_sales: { type: boolean }
+        max_credit_limit: { type: number, nullable: true }
+        require_manager_approval_above: { type: number, nullable: true }
+        can_issue_posted_directly: { type: boolean }
+        draft_only: { type: boolean }
+        max_backdated_days: { type: integer }
+        can_reprint_or_void_after_shift_close: { type: boolean }
+    UserIssuingPolicy:
+      type: object
+      properties:
+        user_id: { type: integer }
+        overrides: { $ref: '#/components/schemas/IssuingPolicy' }
+        resolved: { $ref: '#/components/schemas/IssuingPolicy' }
+    Role:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        slug: { type: string }
+        permissions:
+          type: array
+          items: { type: string }
+        issuing_policy: { $ref: '#/components/schemas/IssuingPolicy' }
+    RolePermissions:
+      type: object
+      properties:
+        role: { $ref: '#/components/schemas/Role' }
+        permissions:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+        available:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+    Category:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        slug: { type: string }
+        parent_id: { type: integer, nullable: true }
+    CategoryWrite:
+      type: object
+      properties:
+        name: { type: string }
+        slug: { type: string }
+        parent_id: { type: integer }
+    Brand:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        slug: { type: string }
+    BrandWrite:
+      type: object
+      properties:
+        name: { type: string }
+        slug: { type: string }
+    Product:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        code: { type: string }
+        category_id: { type: integer }
+        brand_id: { type: integer }
+        variants:
+          type: array
+          items: { $ref: '#/components/schemas/Variant' }
+    ProductWrite:
+      type: object
+      properties:
+        name: { type: string }
+        code: { type: string }
+        category_id: { type: integer }
+        brand_id: { type: integer }
+        description: { type: string }
+    Variant:
+      type: object
+      properties:
+        id: { type: integer }
+        sku: { type: string }
+        barcode: { type: string }
+        season: { type: string, enum: [SS, FW, All] }
+        manufacturer_id: { type: integer }
+        default_cost_price: { $ref: '#/components/schemas/Money' }
+        default_sale_price: { $ref: '#/components/schemas/Money' }
+        stock: { type: object }
+    VariantWrite:
+      type: object
+      properties:
+        product_id: { type: integer }
+        manufacturer_id: { type: integer }
+        sku: { type: string }
+        barcode: { type: string }
+        season: { type: string }
+        default_cost_price: { type: number }
+        default_sale_price: { type: number }
+        min_stock_alert: { type: integer }
+    BalanceLabels:
+      type: object
+      properties:
+        current_balance: { $ref: '#/components/schemas/Money' }
+        balance_side: { type: string }
+        balance_label_ar: { type: string }
+        balance_amount: { $ref: '#/components/schemas/Money' }
+    Manufacturer:
+      allOf:
+        - $ref: '#/components/schemas/BalanceLabels'
+        - type: object
+          properties:
+            id: { type: integer }
+            name: { type: string }
+            opening_balance: { $ref: '#/components/schemas/Money' }
+    ManufacturerWrite:
+      type: object
+      properties:
+        name: { type: string }
+        contact_name: { type: string }
+        phone: { type: string }
+        tax_id: { type: string }
+        commercial_id: { type: string }
+        opening_balance: { type: number }
+        payment_terms: { type: string }
+        notes: { type: string }
+    Customer:
+      allOf:
+        - $ref: '#/components/schemas/BalanceLabels'
+        - type: object
+          properties:
+            id: { type: integer }
+            name: { type: string }
+            phone: { type: string }
+            credit_limit: { $ref: '#/components/schemas/Money' }
+            opening_balance: { $ref: '#/components/schemas/Money' }
+    CustomerWrite:
+      type: object
+      properties:
+        name: { type: string }
+        phone: { type: string }
+        address: { type: string }
+        credit_limit: { type: number }
+        opening_balance: { type: number }
+    InvoiceItem:
+      type: object
+      properties:
+        product_variant_id: { type: integer }
+        quantity: { type: integer }
+        unit_price: { type: number }
+        manufacturer_id: { type: integer }
+    InvoiceWrite:
+      type: object
+      properties:
+        type: { type: string, enum: [sale, purchase, sales_return, purchase_return] }
+        counterparty_id: { type: integer }
+        reference_invoice_id: { type: integer }
+        business_date: { type: string, format: date }
+        discount: { type: number }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/InvoiceItem' }
+    InvoiceSubmit:
+      type: object
+      properties:
+        payment:
+          type: object
+          properties:
+            method: { type: string }
+            amount: { type: number }
+            cashbox_id: { type: integer }
+    InvoiceApprove:
+      type: object
+      properties:
+        reject: { type: boolean }
+        reason: { type: string }
+        payment: { $ref: '#/components/schemas/InvoiceSubmit/properties/payment' }
+    Invoice:
+      type: object
+      properties:
+        id: { type: integer }
+        type: { type: string }
+        status: { type: string }
+        number: { type: string }
+        total: { $ref: '#/components/schemas/Money' }
+        remaining_amount: { $ref: '#/components/schemas/Money' }
+        issued_by: { type: integer }
+        approved_by: { type: integer, nullable: true }
+        discounted_by: { type: integer, nullable: true }
+        voided_by: { type: integer, nullable: true }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/InvoiceItem' }
+    InvoicePaymentWrite:
+      type: object
+      required: [amount, method]
+      properties:
+        amount: { type: number }
+        method: { type: string, enum: [cash, instapay, vodafone_cash, bank_transfer, card, cheque] }
+        cashbox_id: { type: integer }
+    InvoicePayment:
+      type: object
+      properties:
+        payment: { $ref: '#/components/schemas/Payment' }
+        invoice: { $ref: '#/components/schemas/Invoice' }
+    Cashbox:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        kind: { type: string }
+        current_balance: { $ref: '#/components/schemas/Money' }
+        is_active: { type: boolean }
+    CashboxWrite:
+      type: object
+      properties:
+        name: { type: string }
+        kind: { type: string }
+        is_active: { type: boolean }
+    Payment:
+      type: object
+      properties:
+        id: { type: integer }
+        direction: { type: string }
+        method: { type: string }
+        amount: { $ref: '#/components/schemas/Money' }
+        unallocated_amount: { $ref: '#/components/schemas/Money' }
+        allocations:
+          type: array
+          items:
+            type: object
+            properties:
+              invoice_id: { type: integer }
+              amount: { $ref: '#/components/schemas/Money' }
+    PaymentWrite:
+      type: object
+      required: [direction, method, amount]
+      properties:
+        direction: { type: string, enum: [in, out] }
+        method: { type: string }
+        counterparty_type: { type: string }
+        counterparty_id: { type: integer }
+        cashbox_id: { type: integer }
+        amount: { type: number }
+        allocations:
+          type: array
+          items:
+            type: object
+            properties:
+              invoice_id: { type: integer }
+              amount: { type: number }
+    OffsetWrite:
+      type: object
+      required: [amount]
+      properties:
+        customer_id: { type: integer }
+        manufacturer_id: { type: integer }
+        amount: { type: number }
+        allocations:
+          type: array
+          items:
+            type: object
+            properties:
+              invoice_id: { type: integer }
+              amount: { type: number }
+    Settlement:
+      type: object
+      properties:
+        id: { type: integer }
+        customer_id: { type: integer, nullable: true }
+        manufacturer_id: { type: integer, nullable: true }
+        payment_id: { type: integer }
+        amount: { $ref: '#/components/schemas/Money' }
+    Expense:
+      type: object
+      properties:
+        id: { type: integer }
+        cashbox_id: { type: integer }
+        category: { type: string }
+        amount: { $ref: '#/components/schemas/Money' }
+        voided_at: { type: string, nullable: true }
+    ExpenseWrite:
+      type: object
+      required: [cashbox_id, category, amount]
+      properties:
+        cashbox_id: { type: integer }
+        category: { type: string }
+        amount: { type: number }
+        notes: { type: string }
+    Shift:
+      type: object
+      properties:
+        id: { type: integer }
+        cashbox_id: { type: integer }
+        status: { type: string }
+        opening_cash: { $ref: '#/components/schemas/Money' }
+        actual_counted_cash: { $ref: '#/components/schemas/Money' }
+    ShiftOpen:
+      type: object
+      required: [cashbox_id]
+      properties:
+        cashbox_id: { type: integer }
+        opening_cash: { type: number }
+    Statement:
+      type: object
+      properties:
+        party: { type: object }
+        balance: { $ref: '#/components/schemas/BalanceLabels' }
+        entries:
+          type: array
+          items:
+            type: object
+            properties:
+              debit: { $ref: '#/components/schemas/Money' }
+              credit: { $ref: '#/components/schemas/Money' }
+              memo: { type: string }
+    Aging:
+      type: object
+      properties:
+        0_30: { $ref: '#/components/schemas/Money' }
+        31_60: { $ref: '#/components/schemas/Money' }
+        61_90: { $ref: '#/components/schemas/Money' }
+        90_plus: { $ref: '#/components/schemas/Money' }
+    OverviewReport:
+      type: object
+      properties:
+        sales_total: { $ref: '#/components/schemas/Money' }
+        net_profit: { $ref: '#/components/schemas/Money' }
+        receivables_lina: { $ref: '#/components/schemas/Money' }
+        receivables_label_ar: { type: string, example: ليا }
+        payables_alayna: { $ref: '#/components/schemas/Money' }
+        payables_label_ar: { type: string, example: عليا }
+    ManufacturerReportRow:
+      type: object
+      properties:
+        manufacturer_id: { type: integer }
+        stock_value: { $ref: '#/components/schemas/Money' }
+        payable_alayna: { $ref: '#/components/schemas/Money' }
+        receivable_lina: { $ref: '#/components/schemas/Money' }
+        aging: { $ref: '#/components/schemas/Aging' }
+        purchased_qty: { type: integer }
+        sold_qty: { type: integer }
+    ReceivablesReport:
+      type: object
+      properties:
+        customers:
+          type: array
+          items:
+            type: object
+            properties:
+              aging: { $ref: '#/components/schemas/Aging' }
+        manufacturers:
+          type: array
+          items:
+            type: object
+            properties:
+              aging: { $ref: '#/components/schemas/Aging' }
+    InventoryMovementReport:
+      type: object
+      properties:
+        variants:
+          type: array
+          items:
+            type: object
+            properties:
+              opening_qty: { type: integer }
+              purchased_qty: { type: integer }
+              sold_qty: { type: integer }
+              returned_in_qty: { type: integer }
+              returned_out_qty: { type: integer }
+              closing_qty: { type: integer }
+        low_stock_alerts:
+          type: array
+          items:
+            type: object
+            properties:
+              sku: { type: string }
+              on_hand: { type: integer }
+    IssuingAuditRow:
+      type: object
+      properties:
+        invoice_id: { type: integer }
+        issued_by: { type: object, nullable: true }
+        approved_by: { type: object, nullable: true }
+        discounted_by: { type: object, nullable: true }
+        voided_by: { type: object, nullable: true }

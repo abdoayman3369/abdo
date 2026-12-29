@@ -1,0 +1,292 @@
+{
+  "info": {
+    "name": "Retail Accounting API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8000/api/v1" },
+    { "key": "token", "value": "" },
+    { "key": "storeId", "value": "1" },
+    { "key": "tokenId", "value": "" },
+    { "key": "invoiceId", "value": "" },
+    { "key": "customerId", "value": "2" },
+    { "key": "manufacturerId", "value": "1" },
+    { "key": "variantId", "value": "1" },
+    { "key": "cashboxId", "value": "1" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"owner@nilewear.test\",\n  \"password\": \"password\"\n}" },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "Me",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/me"
+          }
+        },
+        {
+          "name": "List tokens",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/auth/tokens"
+          }
+        },
+        {
+          "name": "Revoke token",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/auth/tokens/{{tokenId}}"
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/auth/logout"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Catalog",
+      "item": [
+        {
+          "name": "List variants",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Store-Id", "value": "{{storeId}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/variants"
+          }
+        },
+        {
+          "name": "Lookup barcode",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Store-Id", "value": "{{storeId}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/variants/lookup?barcode=6220000000011"
+          }
+        },
+        {
+          "name": "List manufacturers",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Store-Id", "value": "{{storeId}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/manufacturers"
+          }
+        },
+        {
+          "name": "Create customer with opening balance",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Store-Id", "value": "{{storeId}}" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"عميل جديد\",\n  \"credit_limit\": 3000,\n  \"opening_balance\": 150\n}" },
+            "url": "{{baseUrl}}/customers"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Invoices and cash",
+      "item": [
+        {
+          "name": "Create sale draft",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Store-Id", "value": "{{storeId}}" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"type\": \"sale\",\n  \"counterparty_id\": {{customerId}},\n  \"items\": [{ \"product_variant_id\": {{variantId}}, \"quantity\": 1 }]\n}" },
+            "url": "{{baseUrl}}/invoices"
+          }
+        },
+        {
+          "name": "Submit invoice",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Store-Id", "value": "{{storeId}}" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"payment\": { \"method\": \"cash\", \"cashbox_id\": {{cashboxId}} }\n}" },
+            "url": "{{baseUrl}}/invoices/{{invoiceId}}/submit"
+          }
+        },
+        {
+          "name": "Reject offset payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Store-Id", "value": "{{storeId}}" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"direction\": \"in\",\n  \"method\": \"offset\",\n  \"counterparty_type\": \"customer\",\n  \"counterparty_id\": {{customerId}},\n  \"amount\": 50\n}" },
+            "url": "{{baseUrl}}/payments"
+          }
+        },
+        {
+          "name": "Paired offset settlement",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Store-Id", "value": "{{storeId}}" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"customer_id\": {{customerId}},\n  \"manufacturer_id\": {{manufacturerId}},\n  \"amount\": 100\n}" },
+            "url": "{{baseUrl}}/settlements/offset"
+          }
+        },
+        {
+          "name": "Same-party customer offset",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Store-Id", "value": "{{storeId}}" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"customer_id\": {{customerId}},\n  \"amount\": 50\n}" },
+            "url": "{{baseUrl}}/settlements/offset"
+          }
+        },
+        {
+          "name": "Void invoice",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Store-Id", "value": "{{storeId}}" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"reason\": \"تصحيح\"\n}" },
+            "url": "{{baseUrl}}/invoices/{{invoiceId}}/void"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reports",
+      "item": [
+        {
+          "name": "Overview",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Store-Id", "value": "{{storeId}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/reports/overview"
+          }
+        },
+        {
+          "name": "Manufacturer report",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Store-Id", "value": "{{storeId}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/reports/manufacturers"
+          }
+        },
+        {
+          "name": "Receivables and payables",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Store-Id", "value": "{{storeId}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/reports/receivables-payables"
+          }
+        },
+        {
+          "name": "Inventory movement",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Store-Id", "value": "{{storeId}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/reports/inventory-movement"
+          }
+        },
+        {
+          "name": "Issuing audit",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Store-Id", "value": "{{storeId}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/reports/issuing-audit"
+          }
+        }
+      ]
+    }
+  ]
+}

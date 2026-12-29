@@ -1,0 +1,143 @@
+<?php
+
+namespace App\Support;
+
+class PermissionCatalog
+{
+    public const ISSUING = [
+        'invoices.sales.create',
+        'invoices.purchase.create',
+        'invoices.return_sales.create',
+        'invoices.return_purchase.create',
+        'invoices.approve',
+        'invoices.void',
+        'invoices.discount.override',
+        'invoices.credit.issue',
+        'invoices.backdate',
+    ];
+
+    public const ALL = [
+        'invoices.sales.create' => 'invoices',
+        'invoices.purchase.create' => 'invoices',
+        'invoices.return_sales.create' => 'invoices',
+        'invoices.return_purchase.create' => 'invoices',
+        'invoices.approve' => 'invoices',
+        'invoices.void' => 'invoices',
+        'invoices.discount.override' => 'invoices',
+        'invoices.credit.issue' => 'invoices',
+        'invoices.backdate' => 'invoices',
+        'catalog.manage' => 'catalog',
+        'parties.manage' => 'parties',
+        'stock.adjust' => 'stock',
+        'payments.create' => 'payments',
+        'expenses.manage' => 'cash',
+        'shifts.manage' => 'cash',
+        'cashboxes.manage' => 'cash',
+        'reports.view' => 'reports',
+        'users.manage' => 'users',
+        'policies.manage' => 'users',
+    ];
+
+    public const ROLE_PERMISSIONS = [
+        'store_owner' => ['*'],
+        'manager' => [
+            'invoices.sales.create',
+            'invoices.purchase.create',
+            'invoices.return_sales.create',
+            'invoices.return_purchase.create',
+            'invoices.approve',
+            'invoices.void',
+            'invoices.discount.override',
+            'invoices.credit.issue',
+            'invoices.backdate',
+            'catalog.manage',
+            'parties.manage',
+            'stock.adjust',
+            'payments.create',
+            'expenses.manage',
+            'shifts.manage',
+            'cashboxes.manage',
+            'reports.view',
+            'users.manage',
+            'policies.manage',
+        ],
+        'cashier' => [
+            'invoices.sales.create',
+            'invoices.return_sales.create',
+            'payments.create',
+            'shifts.manage',
+            'reports.view',
+        ],
+        'accountant' => [
+            'payments.create',
+            'expenses.manage',
+            'reports.view',
+            'invoices.void',
+        ],
+        'warehouse_keeper' => [
+            'invoices.purchase.create',
+            'invoices.return_purchase.create',
+            'catalog.manage',
+            'stock.adjust',
+            'reports.view',
+        ],
+    ];
+
+    public const ROLE_POLICIES = [
+        'store_owner' => [
+            'max_discount_percent' => 100,
+            'max_discount_amount' => null,
+            'allow_credit_sales' => true,
+            'max_credit_limit' => null,
+            'require_manager_approval_above' => null,
+            'can_issue_posted_directly' => true,
+            'draft_only' => false,
+            'max_backdated_days' => 365,
+            'can_reprint_or_void_after_shift_close' => true,
+        ],
+        'manager' => [
+            'max_discount_percent' => 30,
+            'max_discount_amount' => null,
+            'allow_credit_sales' => true,
+            'max_credit_limit' => null,
+            'require_manager_approval_above' => null,
+            'can_issue_posted_directly' => true,
+            'draft_only' => false,
+            'max_backdated_days' => 30,
+            'can_reprint_or_void_after_shift_close' => true,
+        ],
+        'cashier' => [
+            'max_discount_percent' => 10,
+            'max_discount_amount' => 200,
+            'allow_credit_sales' => false,
+            'max_credit_limit' => 0,
+            'require_manager_approval_above' => 5000,
+            'can_issue_posted_directly' => true,
+            'draft_only' => false,
+            'max_backdated_days' => 0,
+            'can_reprint_or_void_after_shift_close' => false,
+        ],
+        'accountant' => [
+            'max_discount_percent' => 0,
+            'max_discount_amount' => 0,
+            'allow_credit_sales' => false,
+            'max_credit_limit' => 0,
+            'require_manager_approval_above' => null,
+            'can_issue_posted_directly' => false,
+            'draft_only' => true,
+            'max_backdated_days' => 0,
+            'can_reprint_or_void_after_shift_close' => true,
+        ],
+        'warehouse_keeper' => [
+            'max_discount_percent' => 0,
+            'max_discount_amount' => 0,
+            'allow_credit_sales' => true,
+            'max_credit_limit' => null,
+            'require_manager_approval_above' => 20000,
+            'can_issue_posted_directly' => true,
+            'draft_only' => false,
+            'max_backdated_days' => 7,
+            'can_reprint_or_void_after_shift_close' => false,
+        ],
+    ];
+}
