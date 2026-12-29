@@ -1,0 +1,61 @@
+{
+  "info": {
+    "name": "Retail Accounting API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8000/api/v1" },
+    { "key": "token", "value": "" },
+    { "key": "storeId", "value": "1" }
+  ],
+  "item": [
+    {
+      "name": "Login",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"email\": \"owner@nilewear.test\",\n  \"password\": \"password\"\n}" },
+        "url": "{{baseUrl}}/auth/login"
+      }
+    },
+    {
+      "name": "List variants",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{token}}" },
+          { "key": "X-Store-Id", "value": "{{storeId}}" },
+          { "key": "Accept", "value": "application/json" }
+        ],
+        "url": "{{baseUrl}}/variants"
+      }
+    },
+    {
+      "name": "Manufacturer report",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{token}}" },
+          { "key": "X-Store-Id", "value": "{{storeId}}" },
+          { "key": "Accept", "value": "application/json" }
+        ],
+        "url": "{{baseUrl}}/reports/manufacturers"
+      }
+    },
+    {
+      "name": "Offset settlement",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{token}}" },
+          { "key": "X-Store-Id", "value": "{{storeId}}" },
+          { "key": "Idempotency-Key", "value": "{{$guid}}" },
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"customer_id\": 2,\n  \"manufacturer_id\": 1,\n  \"amount\": 100\n}" },
+        "url": "{{baseUrl}}/settlements/offset"
+      }
+    }
+  ]
+}

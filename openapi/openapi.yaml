@@ -1,0 +1,305 @@
+openapi: 3.1.0
+info:
+  title: Retail Accounting API
+  version: 1.0.0
+  description: Multi-store clothing retail API. Send Authorization Bearer token, X-Store-Id, and Idempotency-Key on invoice, payment, and settlement writes.
+servers:
+  - url: /api/v1
+paths:
+  /auth/register:
+    post:
+      summary: Register a store owner and first store
+      responses:
+        '201': { description: Created }
+  /auth/login:
+    post:
+      summary: Login and issue a Sanctum token
+      responses:
+        '200': { description: Token issued }
+  /auth/logout:
+    post:
+      summary: Revoke the current token
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Logged out }
+  /auth/forgot-password:
+    post:
+      summary: Start password reset
+      responses:
+        '200': { description: Reset link accepted }
+  /auth/reset-password:
+    post:
+      summary: Reset password and revoke tokens
+      responses:
+        '200': { description: Password reset }
+  /me:
+    get:
+      summary: Current user and memberships
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Profile }
+  /stores:
+    get:
+      summary: Stores the user belongs to
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Store list }
+  /stores/switch:
+    post:
+      summary: Set the current store
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Switched }
+  /users:
+    get:
+      summary: List store users
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Users }
+    post:
+      summary: Attach a user to the current store
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Created }
+  /users/{id}/issuing-policy:
+    get:
+      summary: Resolved issuing policy for a store user
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Policy }
+    put:
+      summary: Update per-user issuing limits
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Updated }
+  /roles/{id}/permissions:
+    get:
+      summary: Role permissions
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Permissions }
+    put:
+      summary: Replace role permissions
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Updated }
+  /categories:
+    get:
+      summary: List categories
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Categories }
+    post:
+      summary: Create category
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Created }
+  /brands:
+    get:
+      summary: List brands
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Brands }
+    post:
+      summary: Create brand
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Created }
+  /products:
+    get:
+      summary: List products
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Products }
+    post:
+      summary: Create product
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Created }
+  /variants:
+    get:
+      summary: List variants
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Variants }
+    post:
+      summary: Create variant
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Created }
+  /variants/lookup:
+    get:
+      summary: Lookup variant by barcode
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: barcode
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Variant }
+  /manufacturers:
+    get:
+      summary: List manufacturers with علينا / لينا labels
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Manufacturers }
+    post:
+      summary: Create manufacturer
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Created }
+  /manufacturers/{id}/statement:
+    get:
+      summary: Manufacturer statement
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Statement }
+  /customers:
+    get:
+      summary: List customers with لينا / علينا labels
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Customers }
+    post:
+      summary: Create customer
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Created }
+  /customers/{id}/statement:
+    get:
+      summary: Customer statement
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Statement }
+  /invoices:
+    get:
+      summary: List invoices
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Invoices }
+    post:
+      summary: Create draft invoice or return
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Draft created }
+  /invoices/{id}/submit:
+    post:
+      summary: Submit or post a draft
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Submitted }
+  /invoices/{id}/approve:
+    post:
+      summary: Approve a pending invoice
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Posted }
+  /invoices/{id}/void:
+    post:
+      summary: Void with reversing entries
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Voided }
+  /invoices/{id}/payments:
+    post:
+      summary: Record a payment against an invoice
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '201': { description: Payment recorded }
+  /cashboxes:
+    get:
+      summary: List cashboxes
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Cashboxes }
+    post:
+      summary: Create cashbox
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Created }
+  /payments:
+    post:
+      summary: Create a payment
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Created }
+  /settlements/offset:
+    post:
+      summary: Offset customer receivable against manufacturer payable (مقاصة)
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Settled }
+  /expenses:
+    get:
+      summary: List expenses
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Expenses }
+    post:
+      summary: Post an expense
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Created }
+  /shifts:
+    get:
+      summary: List shifts
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Shifts }
+    post:
+      summary: Open a cash shift
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Opened }
+  /reports/overview:
+    get:
+      summary: Sales, cost, expenses, and profit
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Overview }
+  /reports/manufacturers:
+    get:
+      summary: Manufacturer quantity and balance report
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Manufacturer report }
+  /reports/receivables-payables:
+    get:
+      summary: Aging 0-30, 31-60, 61-90, 90+
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Aging }
+  /reports/inventory-movement:
+    get:
+      summary: Stock movements and balances
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Inventory movement }
+  /reports/issuing-audit:
+    get:
+      summary: Invoice issuing audit trail
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Audit rows }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    Id:
+      in: path
+      name: id
+      required: true
+      schema: { type: integer }

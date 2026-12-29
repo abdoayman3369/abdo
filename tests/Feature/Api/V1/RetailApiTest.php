@@ -1,0 +1,341 @@
+<?php
+
+namespace Tests\Feature\Api\V1;
+
+use App\Models\Cashbox;
+use App\Models\Customer;
+use App\Models\Manufacturer;
+use App\Models\ProductVariant;
+use App\Models\Role;
+use App\Models\Shift;
+use App\Models\StockBalance;
+use App\Models\StockMovement;
+use App\Models\Store;
+use App\Models\StoreUserPermission;
+use App\Models\User;
+use App\Services\Auth\StoreProvisioner;
+use App\Services\Tenancy\CurrentStore;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class RetailApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $ownerA;
+    private User $ownerB;
+    private User $cashierA;
+    private User $managerA;
+    private Store $storeA;
+    private Store $storeB;
+    private string $tokenA;
+    private string $tokenB;
+    private string $cashierToken;
+    private string $managerToken;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $provisioner = app(StoreProvisioner::class);
+
+        $this->ownerA = User::query()->create([
+            'name' => 'Owner A', 'email' => 'a@test.local', 'password' => 'password', 'is_active' => true,
+        ]);
+        $this->storeA = $provisioner->createStore(['name' => 'Store A', 'code' => 'STA'], $this->ownerA);
+        $this->ownerA->current_store_id = $this->storeA->id;
+        $this->ownerA->save();
+
+        $this->ownerB = User::query()->create([
+            'name' => 'Owner B', 'email' => 'b@test.local', 'password' => 'password', 'is_active' => true,
+        ]);
+        $this->storeB = $provisioner->createStore(['name' => 'Store B', 'code' => 'STB'], $this->ownerB);
+        $this->ownerB->current_store_id = $this->storeB->id;
+        $this->ownerB->save();
+
+        $this->cashierA = $this->attach($this->storeA, 'cashier', 'cashier-a@test.local');
+        $this->managerA = $this->attach($this->storeA, 'manager', 'manager-a@test.local');
+
+        $this->tokenA = $this->ownerA->createToken('test')->plainTextToken;
+        $this->tokenB = $this->ownerB->createToken('test')->plainTextToken;
+        $this->cashierToken = $this->cashierA->createToken('test')->plainTextToken;
+        $this->managerToken = $this->managerA->createToken('test')->plainTextToken;
+    }
+
+    public function test_stores_cannot_read_each_others_catalog(): void
+    {
+        $variantA = $this->seedVariant($this->storeA, 'A-SKU');
+        $this->seedVariant($this->storeB, 'B-SKU');
+
+        $this->asStore($this->tokenA, $this->storeA)
+            ->getJson('/api/v1/variants/'.$variantA->id)
+            ->assertOk()
+            ->assertJsonPath('data.sku', 'A-SKU');
+
+        $this->asStore($this->tokenB, $this->storeB)
+            ->getJson('/api/v1/variants/'.$variantA->id)
+            ->assertNotFound();
+
+        $this->asStore($this->tokenA, $this->storeB)
+            ->getJson('/api/v1/customers')
+            ->assertNotFound();
+    }
+
+    public function test_cashier_over_threshold_needs_manager_approval(): void
+    {
+        $this->openShift($this->storeA);
+        $variant = $this->seedVariant($this->storeA, 'APR-SKU', sale: 6000, qty: 5);
+        $customer = $this->customer($this->storeA, 'عميل آجل', credit: 20000);
+
+        $draft = $this->asStore($this->cashierToken, $this->storeA)
+            ->withHeader('Idempotency-Key', 'draft-1')
+            ->postJson('/api/v1/invoices', [
+                'type' => 'sale',
+                'counterparty_id' => $customer->id,
+                'items' => [['product_variant_id' => $variant->id, 'quantity' => 1, 'unit_price' => 6000]],
+            ])
+            ->assertCreated()
+            ->json('data.id');
+
+        $this->asStore($this->cashierToken, $this->storeA)
+            ->withHeader('Idempotency-Key', 'submit-1')
+            ->postJson('/api/v1/invoices/'.$draft.'/submit', [
+                'payment' => ['method' => 'cash', 'amount' => 6000, 'cashbox_id' => $this->cashboxId($this->storeA)],
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'pending_approval');
+
+        $this->assertSame(5, (int) StockBalance::withoutGlobalScopes()->where('product_variant_id', $variant->id)->value('on_hand'));
+
+        $this->asStore($this->managerToken, $this->storeA)
+            ->withHeader('Idempotency-Key', 'approve-1')
+            ->postJson('/api/v1/invoices/'.$draft.'/approve', [
+                'payment' => ['method' => 'cash', 'amount' => 6000, 'cashbox_id' => $this->cashboxId($this->storeA)],
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'paid');
+    }
+
+    public function test_four_invoice_types_attribute_stock_to_manufacturer(): void
+    {
+        $this->openShift($this->storeA);
+        $variant = $this->seedVariant($this->storeA, 'FLOW-SKU', cost: 100, sale: 250, qty: 0);
+        $manufacturerId = $variant->manufacturer_id;
+        $customer = $this->customer($this->storeA, 'ليلى', credit: 5000);
+        $cashbox = $this->cashboxId($this->storeA);
+
+        $purchase = $this->postInvoice($this->tokenA, [
+            'type' => 'purchase',
+            'counterparty_id' => $manufacturerId,
+            'items' => [['product_variant_id' => $variant->id, 'quantity' => 10, 'unit_price' => 100]],
+        ]);
+        $this->assertSame('posted', $purchase['status']);
+
+        $manufacturer = Manufacturer::withoutGlobalScopes()->find($manufacturerId);
+        $this->assertEquals('1000.00', $manufacturer->current_balance);
+        $this->getJsonBalance($this->tokenA, '/api/v1/manufacturers/'.$manufacturerId, 'علينا');
+
+        $sale = $this->postInvoice($this->tokenA, [
+            'type' => 'sale',
+            'counterparty_id' => $customer->id,
+            'items' => [['product_variant_id' => $variant->id, 'quantity' => 4, 'unit_price' => 250]],
+        ]);
+        $this->assertSame('posted', $sale['status']);
+        $this->getJsonBalance($this->tokenA, '/api/v1/customers/'.$customer->id, 'لينا');
+
+        $saleReturn = $this->postInvoice($this->tokenA, [
+            'type' => 'sales_return',
+            'counterparty_id' => $customer->id,
+            'reference_invoice_id' => $sale['id'],
+            'items' => [['product_variant_id' => $variant->id, 'quantity' => 1, 'unit_price' => 250]],
+        ]);
+        $this->assertSame('posted', $saleReturn['status']);
+
+        $purchaseReturn = $this->postInvoice($this->tokenA, [
+            'type' => 'purchase_return',
+            'counterparty_id' => $manufacturerId,
+            'reference_invoice_id' => $purchase['id'],
+            'items' => [['product_variant_id' => $variant->id, 'quantity' => 2, 'unit_price' => 100]],
+        ]);
+        $this->assertSame('posted', $purchaseReturn['status']);
+
+        $movements = StockMovement::withoutGlobalScopes()->where('store_id', $this->storeA->id)->where('product_variant_id', $variant->id)->get();
+        $this->assertTrue($movements->every(fn ($m) => (int) $m->manufacturer_id === (int) $manufacturerId));
+
+        $balance = StockBalance::withoutGlobalScopes()->where('product_variant_id', $variant->id)->first();
+        $this->assertSame(10, (int) $balance->purchased_qty);
+        $this->assertSame(4, (int) $balance->sold_qty);
+        $this->assertSame(1, (int) $balance->returned_from_customers_qty);
+        $this->assertSame(2, (int) $balance->returned_to_manufacturers_qty);
+        $this->assertSame(5, (int) $balance->on_hand);
+
+        $this->asStore($this->tokenA, $this->storeA)
+            ->getJson('/api/v1/reports/manufacturers?manufacturer_id='.$manufacturerId)
+            ->assertOk()
+            ->assertJsonPath('0.purchased_qty', 10)
+            ->assertJsonPath('0.sold_qty', 4)
+            ->assertJsonPath('0.balance_label_ar', 'علينا');
+    }
+
+    public function test_partial_payment_and_offset_settlement(): void
+    {
+        $this->openShift($this->storeA);
+        $variant = $this->seedVariant($this->storeA, 'PAY-SKU', cost: 50, sale: 200, qty: 0);
+        $customer = $this->customer($this->storeA, 'مقاصة عميل', credit: 5000);
+
+        $purchase = $this->postInvoice($this->tokenA, [
+            'type' => 'purchase',
+            'counterparty_id' => $variant->manufacturer_id,
+            'items' => [['product_variant_id' => $variant->id, 'quantity' => 5, 'unit_price' => 50]],
+        ]);
+        $sale = $this->postInvoice($this->tokenA, [
+            'type' => 'sale',
+            'counterparty_id' => $customer->id,
+            'items' => [['product_variant_id' => $variant->id, 'quantity' => 2, 'unit_price' => 200]],
+        ]);
+
+        $this->asStore($this->tokenA, $this->storeA)
+            ->withHeader('Idempotency-Key', 'partial-1')
+            ->postJson('/api/v1/invoices/'.$sale['id'].'/payments', [
+                'amount' => 150,
+                'method' => 'instapay',
+                'cashbox_id' => $this->cashboxId($this->storeA),
+            ])
+            ->assertCreated()
+            ->assertJsonPath('invoice.status', 'partially_paid')
+            ->assertJsonPath('invoice.remaining_amount', '250.00');
+
+        $this->asStore($this->tokenA, $this->storeA)
+            ->withHeader('Idempotency-Key', 'offset-1')
+            ->postJson('/api/v1/settlements/offset', [
+                'customer_id' => $customer->id,
+                'manufacturer_id' => $variant->manufacturer_id,
+                'amount' => 250,
+                'allocations' => [
+                    ['invoice_id' => $sale['id'], 'amount' => 250],
+                ],
+            ])
+            ->assertCreated();
+
+        $this->asStore($this->tokenA, $this->storeA)
+            ->getJson('/api/v1/invoices/'.$sale['id'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'paid');
+
+        $this->asStore($this->tokenA, $this->storeA)
+            ->getJson('/api/v1/reports/receivables-payables')
+            ->assertOk()
+            ->assertJsonStructure(['customers', 'manufacturers']);
+
+        $this->asStore($this->tokenA, $this->storeA)
+            ->getJson('/api/v1/reports/overview')
+            ->assertOk()
+            ->assertJsonPath('sales_total', '400.00');
+
+        $this->assertNotEmpty($purchase['id']);
+    }
+
+    private function postInvoice(string $token, array $payload): array
+    {
+        $id = $this->asStore($token, $this->storeA)
+            ->withHeader('Idempotency-Key', uniqid('inv-', true))
+            ->postJson('/api/v1/invoices', $payload)
+            ->assertCreated()
+            ->json('data.id');
+
+        return $this->asStore($token, $this->storeA)
+            ->withHeader('Idempotency-Key', uniqid('sub-', true))
+            ->postJson('/api/v1/invoices/'.$id.'/submit')
+            ->assertOk()
+            ->json('data');
+    }
+
+    private function getJsonBalance(string $token, string $uri, string $label): void
+    {
+        $this->asStore($token, $this->storeA)->getJson($uri)->assertOk()->assertJsonPath('data.balance_label_ar', $label);
+    }
+
+    private function asStore(string $token, Store $store)
+    {
+        $this->app['auth']->forgetGuards();
+
+        return $this->withToken($token)->withHeader('X-Store-Id', (string) $store->id);
+    }
+
+    private function attach(Store $store, string $slug, string $email): User
+    {
+        $user = User::query()->create([
+            'name' => $slug, 'email' => $email, 'password' => 'password', 'is_active' => true, 'current_store_id' => $store->id,
+        ]);
+        $roleId = Role::withoutGlobalScopes()->where('store_id', $store->id)->where('slug', $slug)->value('id');
+        StoreUserPermission::withoutGlobalScopes()->create([
+            'store_id' => $store->id, 'user_id' => $user->id, 'role_id' => $roleId, 'status' => 'active',
+        ]);
+
+        return $user;
+    }
+
+    private function seedVariant(Store $store, string $sku, float $cost = 100, float $sale = 200, int $qty = 8): ProductVariant
+    {
+        app(CurrentStore::class)->set($store);
+        $manufacturer = Manufacturer::query()->create([
+            'name' => 'مصنع '.$sku, 'opening_balance' => 0, 'current_balance' => 0,
+        ]);
+        $product = \App\Models\Product::query()->create(['name' => 'منتج '.$sku, 'code' => $sku]);
+        $variant = ProductVariant::query()->create([
+            'product_id' => $product->id,
+            'manufacturer_id' => $manufacturer->id,
+            'sku' => $sku,
+            'barcode' => $sku,
+            'season' => 'SS',
+            'default_cost_price' => $cost,
+            'default_sale_price' => $sale,
+            'average_cost' => $cost,
+            'min_stock_alert' => 1,
+        ]);
+        StockBalance::query()->create(['product_variant_id' => $variant->id]);
+        if ($qty > 0) {
+            app(\App\Services\Inventory\StockPoster::class)->move([
+                'product_variant_id' => $variant->id,
+                'manufacturer_id' => $manufacturer->id,
+                'movement_type' => 'purchase_in',
+                'direction' => 'in',
+                'quantity' => $qty,
+                'unit_cost' => $cost,
+                'business_date' => now('Africa/Cairo')->toDateString(),
+            ]);
+        }
+        app(CurrentStore::class)->set(null);
+
+        return $variant->fresh();
+    }
+
+    private function customer(Store $store, string $name, float $credit): Customer
+    {
+        app(CurrentStore::class)->set($store);
+        $customer = Customer::query()->create([
+            'name' => $name, 'credit_limit' => $credit, 'opening_balance' => 0, 'current_balance' => 0,
+        ]);
+        app(CurrentStore::class)->set(null);
+
+        return $customer;
+    }
+
+    private function cashboxId(Store $store): int
+    {
+        return (int) Cashbox::withoutGlobalScopes()->where('store_id', $store->id)->where('kind', 'cash')->value('id');
+    }
+
+    private function openShift(Store $store): void
+    {
+        app(CurrentStore::class)->set($store);
+        Shift::query()->create([
+            'cashbox_id' => $this->cashboxId($store),
+            'opened_by' => $this->ownerA->id,
+            'opened_at' => now(),
+            'opening_cash' => 0,
+            'status' => 'open',
+        ]);
+        app(CurrentStore::class)->set(null);
+    }
+}
