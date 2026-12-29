@@ -3,55 +3,51 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\V1\Role\UpdateRolePermissionsRequest;
+use App\Http\Requests\Api\V1\Role\UpdateRolePolicyRequest;
+use App\Http\Resources\Api\V1\IssuingPolicyResource;
+use App\Http\Resources\Api\V1\RolePermissionsResource;
+use App\Http\Resources\Api\V1\RoleResource;
 use App\Models\IssuingPolicy;
 use App\Models\Permission;
 use App\Models\Role;
-use Illuminate\Http\Request;
 
 class RoleController extends Controller
 {
     public function index()
     {
-        return Role::query()->with('permissions', 'issuingPolicy')->get();
+        $this->authorize('viewAny', Role::class);
+
+        return RoleResource::collection(Role::query()->with('permissions', 'issuingPolicy')->get());
     }
 
     public function permissions(Role $role)
     {
-        return [
-            'role' => $role,
-            'permissions' => $role->permissions,
-            'available' => Permission::query()->orderBy('name')->get(),
-        ];
+        $this->authorize('view', $role);
+
+        return new RolePermissionsResource([
+            'role' => (new RoleResource($role))->resolve(),
+            'permissions' => \App\Http\Resources\Api\V1\PermissionResource::collection($role->permissions)->resolve(),
+            'available' => \App\Http\Resources\Api\V1\PermissionResource::collection(Permission::query()->orderBy('name')->get())->resolve(),
+        ]);
     }
 
-    public function updatePermissions(Request $request, Role $role)
+    public function updatePermissions(UpdateRolePermissionsRequest $request, Role $role)
     {
-        $data = $request->validate([
-            'permissions' => ['required', 'array'],
-            'permissions.*' => ['string'],
-        ]);
+        $this->authorize('update', $role);
+        $data = $request->validated();
         $ids = Permission::query()->whereIn('name', $data['permissions'])->pluck('id');
         $role->permissions()->sync($ids);
 
-        return $role->fresh('permissions');
+        return new RoleResource($role->fresh('permissions'));
     }
 
-    public function updatePolicy(Request $request, Role $role)
+    public function updatePolicy(UpdateRolePolicyRequest $request, Role $role)
     {
+        $this->authorize('update', $role);
         $policy = IssuingPolicy::query()->where('role_id', $role->id)->firstOrFail();
-        $data = $request->validate([
-            'max_discount_percent' => ['sometimes', 'numeric'],
-            'max_discount_amount' => ['nullable', 'numeric'],
-            'allow_credit_sales' => ['sometimes', 'boolean'],
-            'max_credit_limit' => ['nullable', 'numeric'],
-            'require_manager_approval_above' => ['nullable', 'numeric'],
-            'can_issue_posted_directly' => ['sometimes', 'boolean'],
-            'draft_only' => ['sometimes', 'boolean'],
-            'max_backdated_days' => ['sometimes', 'integer'],
-            'can_reprint_or_void_after_shift_close' => ['sometimes', 'boolean'],
-        ]);
-        $policy->update($data);
+        $policy->update($request->validated());
 
-        return $policy->fresh();
+        return new IssuingPolicyResource($policy->fresh());
     }
 }

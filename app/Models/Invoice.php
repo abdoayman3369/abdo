@@ -17,7 +17,7 @@ class Invoice extends Model
         'store_id', 'type', 'status', 'number', 'counterparty_type', 'counterparty_id',
         'reference_invoice_id', 'cashbox_id', 'shift_id', 'business_date', 'day_reference', 'issued_at',
         'subtotal', 'discount', 'tax', 'shipping', 'total', 'paid_amount', 'remaining_amount', 'notes',
-        'issued_by', 'approved_by', 'created_by', 'posted_at', 'voided_by', 'voided_at', 'void_reason',
+        'issued_by', 'approved_by', 'discounted_by', 'created_by', 'posted_at', 'voided_by', 'voided_at', 'void_reason',
     ];
 
     protected function casts(): array

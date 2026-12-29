@@ -27,6 +27,8 @@ Demo owner: `owner@nilewear.test` / `password`.
 
 Authenticated store requests send `Authorization: Bearer <token>` and `X-Store-Id`. Invoice, payment, and settlement writes also send `Idempotency-Key`.
 
+`GET /api/v1/auth/tokens` lists the current user's tokens. `DELETE /api/v1/auth/tokens/{id}` revokes one of them. Offset payments go through `POST /api/v1/settlements/offset`, including same-party مقاصة.
+
 ## Tests
 
 Tests run against MySQL database `retail_api_test`:

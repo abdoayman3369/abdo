@@ -3,6 +3,9 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\V1\Store\SwitchStoreRequest;
+use App\Http\Requests\Api\V1\Store\UpdateStoreRequest;
+use App\Http\Resources\Api\V1\StoreResource;
 use App\Models\Store;
 use App\Models\StoreUserPermission;
 use App\Services\Tenancy\CurrentStore;
@@ -13,18 +16,22 @@ class StoreController extends Controller
 {
     public function index(Request $request)
     {
+        $this->authorize('viewAny', Store::class);
+
         $ids = StoreUserPermission::query()
             ->withoutGlobalScopes()
             ->where('user_id', $request->user()->id)
             ->where('status', 'active')
             ->pluck('store_id');
 
-        return Store::query()->whereIn('id', $ids)->get();
+        return StoreResource::collection(Store::query()->whereIn('id', $ids)->get());
     }
 
-    public function switch(Request $request)
+    public function switch(SwitchStoreRequest $request)
     {
-        $data = $request->validate(['store_id' => ['required', 'integer']]);
+        $this->authorize('switch', Store::class);
+
+        $data = $request->validated();
         $membership = StoreUserPermission::query()
             ->withoutGlobalScopes()
             ->where('user_id', $request->user()->id)
@@ -39,28 +46,23 @@ class StoreController extends Controller
         $request->user()->current_store_id = $data['store_id'];
         $request->user()->save();
 
-        return Store::query()->findOrFail($data['store_id']);
+        return new StoreResource(Store::query()->findOrFail($data['store_id']));
     }
 
     public function show(CurrentStore $currentStore)
     {
-        return $currentStore->require();
+        $store = $currentStore->require();
+        $this->authorize('view', $store);
+
+        return new StoreResource($store);
     }
 
-    public function update(Request $request, CurrentStore $currentStore)
+    public function update(UpdateStoreRequest $request, CurrentStore $currentStore)
     {
         $store = $currentStore->require();
-        $data = $request->validate([
-            'name' => ['sometimes', 'string'],
-            'phone' => ['nullable', 'string'],
-            'address' => ['nullable', 'string'],
-            'receipt_header' => ['nullable', 'array'],
-            'fiscal_lock_date' => ['nullable', 'date'],
-            'allow_negative_stock' => ['sometimes', 'boolean'],
-            'default_tax_rate' => ['sometimes', 'numeric'],
-        ]);
-        $store->update($data);
+        $this->authorize('update', $store);
+        $store->update($request->validated());
 
-        return $store->fresh();
+        return new StoreResource($store->fresh());
     }
 }

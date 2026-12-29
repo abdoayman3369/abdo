@@ -31,6 +31,8 @@ class InvoiceResource extends JsonResource
             'notes' => $this->notes,
             'issued_by' => $this->issued_by,
             'approved_by' => $this->approved_by,
+            'discounted_by' => $this->discounted_by,
+            'voided_by' => $this->voided_by,
             'items' => InvoiceItemResource::collection($this->whenLoaded('items')),
         ];
     }

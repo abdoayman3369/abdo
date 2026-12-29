@@ -15,7 +15,7 @@ use App\Models\Store;
 use App\Models\StoreUserPermission;
 use App\Models\User;
 use App\Services\Auth\StoreProvisioner;
-use App\Services\Inventory\StockPoster;
+use App\Services\Inventory\OpeningStockPoster;
 use App\Services\Tenancy\CurrentStore;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
@@ -154,7 +154,8 @@ class DatabaseSeeder extends Seeder
             [$tee, $atlas, 'TEE-GRY-M-FW', '6220000000031', 'FW', 'TEE-09', 'رمادي', 'M', 'ميلتون', 210, 399, 12],
         ];
 
-        $stock = app(StockPoster::class);
+        $stock = app(OpeningStockPoster::class);
+        $businessDate = now('Africa/Cairo')->toDateString();
         foreach ($rows as [$product, $manufacturer, $sku, $barcode, $season, $model, $color, $size, $fabric, $cost, $price, $qty]) {
             $variant = ProductVariant::query()->create([
                 'product_id' => $product->id,
@@ -172,15 +173,7 @@ class DatabaseSeeder extends Seeder
                 'min_stock_alert' => 3,
             ]);
             StockBalance::query()->create(['product_variant_id' => $variant->id]);
-            $stock->move([
-                'product_variant_id' => $variant->id,
-                'manufacturer_id' => $manufacturer->id,
-                'movement_type' => 'purchase_in',
-                'direction' => 'in',
-                'quantity' => $qty,
-                'unit_cost' => $cost,
-                'business_date' => now('Africa/Cairo')->toDateString(),
-            ]);
+            $stock->receive($variant->id, $manufacturer->id, $qty, $cost, $businessDate);
         }
 
         Cashbox::query()->where('kind', 'cash')->first();

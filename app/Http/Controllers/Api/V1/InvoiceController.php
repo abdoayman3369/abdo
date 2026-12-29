@@ -3,7 +3,16 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\V1\Invoice\ApproveInvoiceRequest;
+use App\Http\Requests\Api\V1\Invoice\InvoicePaymentRequest;
+use App\Http\Requests\Api\V1\Invoice\StoreInvoiceRequest;
+use App\Http\Requests\Api\V1\Invoice\SubmitInvoiceRequest;
+use App\Http\Requests\Api\V1\Invoice\UpdateInvoiceRequest;
+use App\Http\Requests\Api\V1\Invoice\VoidInvoiceRequest;
+use App\Http\Resources\Api\V1\InvoicePaymentResource;
 use App\Http\Resources\Api\V1\InvoiceResource;
+use App\Http\Resources\Api\V1\MessageResource;
+use App\Http\Resources\Api\V1\PaymentResource;
 use App\Models\Invoice;
 use App\Services\Invoices\InvoiceService;
 use App\Services\Payments\PaymentService;
@@ -13,6 +22,8 @@ class InvoiceController extends Controller
 {
     public function index(Request $request)
     {
+        $this->authorize('viewAny', Invoice::class);
+
         $invoices = Invoice::query()
             ->with('items')
             ->when($request->query('type'), fn ($q, $type) => $q->where('type', $type))
@@ -25,60 +36,65 @@ class InvoiceController extends Controller
         return InvoiceResource::collection($invoices);
     }
 
-    public function store(Request $request, InvoiceService $invoices)
+    public function store(StoreInvoiceRequest $request, InvoiceService $invoices)
     {
-        $invoice = $invoices->createDraft($this->payload($request));
+        $this->authorize('create', Invoice::class);
+        $invoice = $invoices->createDraft($request->validated());
 
         return (new InvoiceResource($invoice))->response()->setStatusCode(201);
     }
 
     public function show(Invoice $invoice)
     {
+        $this->authorize('view', $invoice);
+
         return new InvoiceResource($invoice->load('items'));
     }
 
-    public function update(Request $request, Invoice $invoice, InvoiceService $invoices)
+    public function update(UpdateInvoiceRequest $request, Invoice $invoice, InvoiceService $invoices)
     {
-        return new InvoiceResource($invoices->updateDraft($invoice, $this->payload($request, false)));
+        $this->authorize('update', $invoice);
+
+        return new InvoiceResource($invoices->updateDraft($invoice, $request->validated()));
     }
 
     public function destroy(Invoice $invoice, InvoiceService $invoices)
     {
+        $this->authorize('delete', $invoice);
         $invoices->deleteDraft($invoice);
 
-        return response()->json(['message' => 'Deleted.']);
+        return new MessageResource(['message' => 'Deleted.']);
     }
 
-    public function submit(Request $request, Invoice $invoice, InvoiceService $invoices)
+    public function submit(SubmitInvoiceRequest $request, Invoice $invoice, InvoiceService $invoices)
     {
-        return new InvoiceResource($invoices->submit($invoice, $request->all()));
+        $this->authorize('submit', $invoice);
+
+        return new InvoiceResource($invoices->submit($invoice, $request->validated()));
     }
 
-    public function approve(Request $request, Invoice $invoice, InvoiceService $invoices)
+    public function approve(ApproveInvoiceRequest $request, Invoice $invoice, InvoiceService $invoices)
     {
+        $this->authorize('approve', $invoice);
+        $data = $request->validated();
         if ($request->boolean('reject')) {
-            return new InvoiceResource($invoices->reject($invoice, $request->input('reason', 'rejected')));
+            return new InvoiceResource($invoices->reject($invoice, $data['reason'] ?? 'rejected'));
         }
 
-        return new InvoiceResource($invoices->approve($invoice, $request->all()));
+        return new InvoiceResource($invoices->approve($invoice, $data));
     }
 
-    public function void(Request $request, Invoice $invoice, InvoiceService $invoices)
+    public function void(VoidInvoiceRequest $request, Invoice $invoice, InvoiceService $invoices)
     {
-        $data = $request->validate(['reason' => ['required', 'string']]);
+        $this->authorize('void', $invoice);
 
-        return new InvoiceResource($invoices->void($invoice, $data['reason']));
+        return new InvoiceResource($invoices->void($invoice, $request->validated('reason')));
     }
 
-    public function payments(Request $request, Invoice $invoice, PaymentService $payments)
+    public function payments(InvoicePaymentRequest $request, Invoice $invoice, PaymentService $payments)
     {
-        $data = $request->validate([
-            'amount' => ['required', 'numeric'],
-            'method' => ['required', 'string'],
-            'cashbox_id' => ['nullable', 'integer'],
-            'business_date' => ['nullable', 'date'],
-            'reference' => ['nullable', 'string'],
-        ]);
+        $this->authorize('pay', $invoice);
+        $data = $request->validated();
 
         $direction = in_array($invoice->type->value, ['sale', 'purchase_return'], true) ? 'in' : 'out';
         $payment = $payments->create([
@@ -95,30 +111,9 @@ class InvoiceController extends Controller
             ],
         ]);
 
-        return response()->json([
-            'payment' => $payment,
-            'invoice' => new InvoiceResource($invoice->fresh('items')),
-        ], 201);
-    }
-
-    private function payload(Request $request, bool $creating = true): array
-    {
-        return $request->validate([
-            'type' => [$creating ? 'required' : 'sometimes', 'in:sale,purchase,sales_return,purchase_return'],
-            'counterparty_id' => ['nullable', 'integer'],
-            'reference_invoice_id' => ['nullable', 'integer'],
-            'cashbox_id' => ['nullable', 'integer'],
-            'business_date' => ['nullable', 'date'],
-            'day_reference' => ['nullable', 'date'],
-            'discount' => ['nullable', 'numeric'],
-            'shipping' => ['nullable', 'numeric'],
-            'notes' => ['nullable', 'string'],
-            'items' => [$creating ? 'required' : 'sometimes', 'array', 'min:1'],
-            'items.*.product_variant_id' => ['required_with:items', 'integer'],
-            'items.*.quantity' => ['required_with:items', 'integer', 'min:1'],
-            'items.*.unit_price' => ['nullable', 'numeric'],
-            'items.*.discount' => ['nullable', 'numeric'],
-            'items.*.manufacturer_id' => ['nullable', 'integer'],
-        ]);
+        return (new InvoicePaymentResource([
+            'payment' => (new PaymentResource($payment))->resolve(),
+            'invoice' => (new InvoiceResource($invoice->fresh('items')))->resolve(),
+        ]))->response()->setStatusCode(201);
     }
 }

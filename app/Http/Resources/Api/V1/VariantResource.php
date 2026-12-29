@@ -25,7 +25,7 @@ class VariantResource extends JsonResource
             'average_cost' => $this->average_cost,
             'min_stock_alert' => $this->min_stock_alert,
             'is_active' => $this->is_active,
-            'stock' => $this->whenLoaded('stockBalance'),
+            'stock' => new StockBalanceResource($this->whenLoaded('stockBalance')),
         ];
     }
 }

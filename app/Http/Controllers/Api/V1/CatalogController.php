@@ -3,6 +3,19 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\V1\Catalog\LookupVariantRequest;
+use App\Http\Requests\Api\V1\Catalog\StoreBrandRequest;
+use App\Http\Requests\Api\V1\Catalog\StoreCategoryRequest;
+use App\Http\Requests\Api\V1\Catalog\StoreProductRequest;
+use App\Http\Requests\Api\V1\Catalog\StoreVariantRequest;
+use App\Http\Requests\Api\V1\Catalog\UpdateBrandRequest;
+use App\Http\Requests\Api\V1\Catalog\UpdateCategoryRequest;
+use App\Http\Requests\Api\V1\Catalog\UpdateProductRequest;
+use App\Http\Requests\Api\V1\Catalog\UpdateVariantRequest;
+use App\Http\Resources\Api\V1\BrandResource;
+use App\Http\Resources\Api\V1\CategoryResource;
+use App\Http\Resources\Api\V1\MessageResource;
+use App\Http\Resources\Api\V1\ProductResource;
 use App\Http\Resources\Api\V1\VariantResource;
 use App\Models\Brand;
 use App\Models\Category;
@@ -10,118 +23,122 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\StockBalance;
 use App\Support\ApiException;
-use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
 class CatalogController extends Controller
 {
     public function categories()
     {
-        return Category::query()->orderBy('name')->get();
+        $this->authorize('viewAny', Category::class);
+
+        return CategoryResource::collection(Category::query()->orderBy('name')->get());
     }
 
-    public function storeCategory(Request $request)
+    public function storeCategory(StoreCategoryRequest $request)
     {
-        $data = $request->validate(['name' => ['required', 'string'], 'parent_id' => ['nullable', 'integer'], 'slug' => ['nullable', 'string']]);
+        $this->authorize('create', Category::class);
+        $data = $request->validated();
         $data['slug'] = $data['slug'] ?? Str::slug($data['name']);
 
-        return response()->json(Category::query()->create($data), 201);
+        return (new CategoryResource(Category::query()->create($data)))->response()->setStatusCode(201);
     }
 
-    public function updateCategory(Request $request, Category $category)
+    public function updateCategory(UpdateCategoryRequest $request, Category $category)
     {
-        $category->update($request->validate(['name' => ['sometimes', 'string'], 'parent_id' => ['nullable', 'integer'], 'slug' => ['sometimes', 'string']]));
+        $this->authorize('update', $category);
+        $category->update($request->validated());
 
-        return $category;
+        return new CategoryResource($category);
     }
 
     public function destroyCategory(Category $category)
     {
+        $this->authorize('delete', $category);
         $category->delete();
 
-        return response()->json(['message' => 'Deleted.']);
+        return new MessageResource(['message' => 'Deleted.']);
     }
 
     public function brands()
     {
-        return Brand::query()->orderBy('name')->get();
+        $this->authorize('viewAny', Brand::class);
+
+        return BrandResource::collection(Brand::query()->orderBy('name')->get());
     }
 
-    public function storeBrand(Request $request)
+    public function storeBrand(StoreBrandRequest $request)
     {
-        $data = $request->validate(['name' => ['required', 'string'], 'slug' => ['nullable', 'string']]);
+        $this->authorize('create', Brand::class);
+        $data = $request->validated();
         $data['slug'] = $data['slug'] ?? Str::slug($data['name']);
 
-        return response()->json(Brand::query()->create($data), 201);
+        return (new BrandResource(Brand::query()->create($data)))->response()->setStatusCode(201);
     }
 
-    public function updateBrand(Request $request, Brand $brand)
+    public function updateBrand(UpdateBrandRequest $request, Brand $brand)
     {
-        $brand->update($request->validate(['name' => ['sometimes', 'string'], 'slug' => ['sometimes', 'string']]));
+        $this->authorize('update', $brand);
+        $brand->update($request->validated());
 
-        return $brand;
+        return new BrandResource($brand);
     }
 
     public function destroyBrand(Brand $brand)
     {
+        $this->authorize('delete', $brand);
         $brand->delete();
 
-        return response()->json(['message' => 'Deleted.']);
+        return new MessageResource(['message' => 'Deleted.']);
     }
 
     public function products()
     {
-        return Product::query()->with('variants')->orderBy('name')->get();
+        $this->authorize('viewAny', Product::class);
+
+        return ProductResource::collection(Product::query()->with('variants.stockBalance')->orderBy('name')->get());
     }
 
-    public function storeProduct(Request $request)
+    public function storeProduct(StoreProductRequest $request)
     {
-        $data = $request->validate([
-            'name' => ['required', 'string'],
-            'code' => ['required', 'string'],
-            'category_id' => ['nullable', 'integer'],
-            'brand_id' => ['nullable', 'integer'],
-            'description' => ['nullable', 'string'],
-        ]);
+        $this->authorize('create', Product::class);
 
-        return response()->json(Product::query()->create($data), 201);
+        return (new ProductResource(Product::query()->create($request->validated())))->response()->setStatusCode(201);
     }
 
     public function showProduct(Product $product)
     {
-        return $product->load('variants.stockBalance');
+        $this->authorize('view', $product);
+
+        return new ProductResource($product->load('variants.stockBalance'));
     }
 
-    public function updateProduct(Request $request, Product $product)
+    public function updateProduct(UpdateProductRequest $request, Product $product)
     {
-        $product->update($request->validate([
-            'name' => ['sometimes', 'string'],
-            'code' => ['sometimes', 'string'],
-            'category_id' => ['nullable', 'integer'],
-            'brand_id' => ['nullable', 'integer'],
-            'description' => ['nullable', 'string'],
-            'is_active' => ['sometimes', 'boolean'],
-        ]));
+        $this->authorize('update', $product);
+        $product->update($request->validated());
 
-        return $product;
+        return new ProductResource($product);
     }
 
     public function destroyProduct(Product $product)
     {
+        $this->authorize('delete', $product);
         $product->delete();
 
-        return response()->json(['message' => 'Deleted.']);
+        return new MessageResource(['message' => 'Deleted.']);
     }
 
     public function variants()
     {
+        $this->authorize('viewAny', ProductVariant::class);
+
         return VariantResource::collection(ProductVariant::query()->with('stockBalance')->orderBy('sku')->get());
     }
 
-    public function lookup(Request $request)
+    public function lookup(LookupVariantRequest $request)
     {
-        $data = $request->validate(['barcode' => ['required', 'string']]);
-        $variant = ProductVariant::query()->with('stockBalance')->where('barcode', $data['barcode'])->first();
+        $this->authorize('viewAny', ProductVariant::class);
+        $variant = ProductVariant::query()->with('stockBalance')->where('barcode', $request->validated('barcode'))->first();
         if (! $variant) {
             throw new ApiException('Variant not found.', 'variant_not_found', 404);
         }
@@ -129,22 +146,10 @@ class CatalogController extends Controller
         return new VariantResource($variant);
     }
 
-    public function storeVariant(Request $request)
+    public function storeVariant(StoreVariantRequest $request)
     {
-        $data = $request->validate([
-            'product_id' => ['required', 'integer'],
-            'manufacturer_id' => ['required', 'integer'],
-            'sku' => ['required', 'string'],
-            'barcode' => ['nullable', 'string'],
-            'season' => ['required', 'in:SS,FW,All'],
-            'model_code' => ['nullable', 'string'],
-            'color' => ['nullable', 'string'],
-            'size' => ['nullable', 'string'],
-            'fabric' => ['nullable', 'string'],
-            'default_cost_price' => ['required', 'numeric'],
-            'default_sale_price' => ['required', 'numeric'],
-            'min_stock_alert' => ['nullable', 'integer'],
-        ]);
+        $this->authorize('create', ProductVariant::class);
+        $data = $request->validated();
         $data['average_cost'] = $data['default_cost_price'];
         $variant = ProductVariant::query()->create($data);
         StockBalance::query()->create(['product_variant_id' => $variant->id]);
@@ -154,33 +159,24 @@ class CatalogController extends Controller
 
     public function showVariant(ProductVariant $variant)
     {
+        $this->authorize('view', $variant);
+
         return new VariantResource($variant->load('stockBalance'));
     }
 
-    public function updateVariant(Request $request, ProductVariant $variant)
+    public function updateVariant(UpdateVariantRequest $request, ProductVariant $variant)
     {
-        $variant->update($request->validate([
-            'manufacturer_id' => ['sometimes', 'integer'],
-            'sku' => ['sometimes', 'string'],
-            'barcode' => ['nullable', 'string'],
-            'season' => ['sometimes', 'in:SS,FW,All'],
-            'model_code' => ['nullable', 'string'],
-            'color' => ['nullable', 'string'],
-            'size' => ['nullable', 'string'],
-            'fabric' => ['nullable', 'string'],
-            'default_cost_price' => ['sometimes', 'numeric'],
-            'default_sale_price' => ['sometimes', 'numeric'],
-            'min_stock_alert' => ['sometimes', 'integer'],
-            'is_active' => ['sometimes', 'boolean'],
-        ]));
+        $this->authorize('update', $variant);
+        $variant->update($request->validated());
 
         return new VariantResource($variant->fresh('stockBalance'));
     }
 
     public function destroyVariant(ProductVariant $variant)
     {
+        $this->authorize('delete', $variant);
         $variant->delete();
 
-        return response()->json(['message' => 'Deleted.']);
+        return new MessageResource(['message' => 'Deleted.']);
     }
 }

@@ -233,6 +233,278 @@ class RetailApiTest extends TestCase
             ->assertJsonPath('sales_total', '400.00');
 
         $this->assertNotEmpty($purchase['id']);
+
+        $customerBalance = Customer::withoutGlobalScopes()->find($customer->id)->current_balance;
+        $this->asStore($this->tokenA, $this->storeA)
+            ->withHeader('Idempotency-Key', 'offset-pay-bug')
+            ->postJson('/api/v1/payments', [
+                'direction' => 'in',
+                'method' => 'offset',
+                'counterparty_type' => 'customer',
+                'counterparty_id' => $customer->id,
+                'amount' => 10,
+                'allocations' => [['invoice_id' => $sale['id'], 'amount' => 10]],
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'offset_requires_settlement');
+
+        $this->assertEquals($customerBalance, Customer::withoutGlobalScopes()->find($customer->id)->current_balance);
+    }
+
+    public function test_void_reverses_stock_and_customer_balance(): void
+    {
+        $this->openShift($this->storeA);
+        $variant = $this->seedVariant($this->storeA, 'VOID-SKU', cost: 40, sale: 100, qty: 3);
+        $customer = $this->customer($this->storeA, 'عميل إلغاء', credit: 5000);
+
+        $sale = $this->postInvoice($this->tokenA, [
+            'type' => 'sale',
+            'counterparty_id' => $customer->id,
+            'items' => [['product_variant_id' => $variant->id, 'quantity' => 2, 'unit_price' => 100]],
+        ]);
+
+        $this->assertSame(1, (int) StockBalance::withoutGlobalScopes()->where('product_variant_id', $variant->id)->value('on_hand'));
+        $this->assertEquals('200.00', Customer::withoutGlobalScopes()->find($customer->id)->current_balance);
+
+        $this->asStore($this->tokenA, $this->storeA)
+            ->withHeader('Idempotency-Key', 'void-1')
+            ->postJson('/api/v1/invoices/'.$sale['id'].'/void', ['reason' => 'خطأ إدخال'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'voided');
+
+        $this->assertSame(3, (int) StockBalance::withoutGlobalScopes()->where('product_variant_id', $variant->id)->value('on_hand'));
+        $this->assertEquals('0.00', Customer::withoutGlobalScopes()->find($customer->id)->current_balance);
+        $this->assertSame(0, (int) StockBalance::withoutGlobalScopes()->where('product_variant_id', $variant->id)->value('sold_qty'));
+    }
+
+    public function test_discount_backdate_and_credit_are_denied(): void
+    {
+        $this->openShift($this->storeA);
+        $variant = $this->seedVariant($this->storeA, 'DENY-SKU', cost: 50, sale: 200, qty: 4);
+        $customer = $this->customer($this->storeA, 'عميل حدود', credit: 5000);
+
+        $backdated = $this->asStore($this->cashierToken, $this->storeA)
+            ->withHeader('Idempotency-Key', 'backdate-draft')
+            ->postJson('/api/v1/invoices', [
+                'type' => 'sale',
+                'counterparty_id' => $customer->id,
+                'business_date' => now('Africa/Cairo')->subDay()->toDateString(),
+                'items' => [['product_variant_id' => $variant->id, 'quantity' => 1, 'unit_price' => 200]],
+            ])
+            ->assertCreated()
+            ->json('data.id');
+
+        $this->asStore($this->cashierToken, $this->storeA)
+            ->withHeader('Idempotency-Key', 'backdate-submit')
+            ->postJson('/api/v1/invoices/'.$backdated.'/submit', [
+                'payment' => ['method' => 'cash', 'amount' => 200, 'cashbox_id' => $this->cashboxId($this->storeA)],
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'backdate_forbidden');
+
+        $creditDraft = $this->asStore($this->cashierToken, $this->storeA)
+            ->withHeader('Idempotency-Key', 'credit-draft')
+            ->postJson('/api/v1/invoices', [
+                'type' => 'sale',
+                'counterparty_id' => $customer->id,
+                'items' => [['product_variant_id' => $variant->id, 'quantity' => 1, 'unit_price' => 200]],
+            ])
+            ->assertCreated()
+            ->json('data.id');
+
+        $this->asStore($this->cashierToken, $this->storeA)
+            ->withHeader('Idempotency-Key', 'credit-submit')
+            ->postJson('/api/v1/invoices/'.$creditDraft.'/submit')
+            ->assertOk()
+            ->assertJsonPath('data.status', 'pending_approval');
+
+        app(CurrentStore::class)->set($this->storeA);
+        $managerRole = Role::withoutGlobalScopes()->where('store_id', $this->storeA->id)->where('slug', 'manager')->first();
+        \App\Models\IssuingPolicy::withoutGlobalScopes()->where('role_id', $managerRole->id)->update([
+            'allow_credit_sales' => false,
+            'max_discount_percent' => 5,
+        ]);
+        $managerRole->permissions()->detach(
+            \App\Models\Permission::query()->where('name', 'invoices.discount.override')->value('id')
+        );
+        $managerRole->permissions()->detach(
+            \App\Models\Permission::query()->where('name', 'invoices.credit.issue')->value('id')
+        );
+        app(CurrentStore::class)->set(null);
+
+        $this->asStore($this->managerToken, $this->storeA)
+            ->withHeader('Idempotency-Key', 'credit-deny')
+            ->postJson('/api/v1/invoices/'.$creditDraft.'/approve')
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'credit_forbidden');
+
+        $discountDraft = $this->asStore($this->tokenA, $this->storeA)
+            ->withHeader('Idempotency-Key', 'discount-draft')
+            ->postJson('/api/v1/invoices', [
+                'type' => 'sale',
+                'counterparty_id' => $customer->id,
+                'discount' => 80,
+                'items' => [['product_variant_id' => $variant->id, 'quantity' => 1, 'unit_price' => 200]],
+            ])
+            ->assertCreated()
+            ->json('data.id');
+
+        $cashierDiscount = $this->asStore($this->cashierToken, $this->storeA)
+            ->withHeader('Idempotency-Key', 'discount-cashier-draft')
+            ->postJson('/api/v1/invoices', [
+                'type' => 'sale',
+                'counterparty_id' => $customer->id,
+                'discount' => 80,
+                'items' => [['product_variant_id' => $variant->id, 'quantity' => 1, 'unit_price' => 200]],
+            ])
+            ->assertCreated()
+            ->json('data.id');
+
+        $this->asStore($this->cashierToken, $this->storeA)
+            ->withHeader('Idempotency-Key', 'discount-submit')
+            ->postJson('/api/v1/invoices/'.$cashierDiscount.'/submit', [
+                'payment' => ['method' => 'cash', 'amount' => 120, 'cashbox_id' => $this->cashboxId($this->storeA)],
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'pending_approval');
+
+        $pendingDiscount = $this->asStore($this->tokenA, $this->storeA)
+            ->withHeader('Idempotency-Key', 'discount-owner-draft')
+            ->postJson('/api/v1/invoices', [
+                'type' => 'sale',
+                'counterparty_id' => $customer->id,
+                'discount' => 80,
+                'items' => [['product_variant_id' => $variant->id, 'quantity' => 1, 'unit_price' => 200]],
+            ])
+            ->assertCreated()
+            ->json('data.id');
+
+        app(CurrentStore::class)->set($this->storeA);
+        \App\Models\Invoice::withoutGlobalScopes()->whereKey($pendingDiscount)->update(['status' => 'pending_approval']);
+        app(CurrentStore::class)->set(null);
+
+        $this->asStore($this->managerToken, $this->storeA)
+            ->withHeader('Idempotency-Key', 'discount-deny')
+            ->postJson('/api/v1/invoices/'.$pendingDiscount.'/approve', [
+                'payment' => ['method' => 'cash', 'amount' => 120, 'cashbox_id' => $this->cashboxId($this->storeA)],
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'discount_cap_exceeded');
+    }
+
+    public function test_inventory_report_shape_and_issuing_audit(): void
+    {
+        $this->openShift($this->storeA);
+        $variant = $this->seedVariant($this->storeA, 'RPT-SKU', cost: 30, sale: 90, qty: 6);
+        $customer = $this->customer($this->storeA, 'عميل تقرير', credit: 5000);
+
+        $sale = $this->postInvoice($this->tokenA, [
+            'type' => 'sale',
+            'counterparty_id' => $customer->id,
+            'discount' => 10,
+            'items' => [['product_variant_id' => $variant->id, 'quantity' => 1, 'unit_price' => 90]],
+        ]);
+
+        $this->asStore($this->tokenA, $this->storeA)
+            ->getJson('/api/v1/reports/inventory-movement')
+            ->assertOk()
+            ->assertJsonStructure([
+                'variants' => [['opening_qty', 'purchased_qty', 'sold_qty', 'returned_in_qty', 'returned_out_qty', 'closing_qty']],
+                'low_stock_alerts',
+            ]);
+
+        $this->asStore($this->tokenA, $this->storeA)
+            ->getJson('/api/v1/reports/overview')
+            ->assertOk()
+            ->assertJsonPath('receivables_label_ar', 'ليا')
+            ->assertJsonPath('payables_label_ar', 'عليا')
+            ->assertJsonStructure(['receivables_lina', 'payables_alayna']);
+
+        $this->asStore($this->tokenA, $this->storeA)
+            ->getJson('/api/v1/reports/manufacturers?manufacturer_id='.$variant->manufacturer_id)
+            ->assertOk()
+            ->assertJsonStructure(['0' => ['stock_value', 'payable_alayna', 'receivable_lina', 'aging']]);
+
+        $this->asStore($this->tokenA, $this->storeA)
+            ->getJson('/api/v1/reports/issuing-audit')
+            ->assertOk()
+            ->assertJsonPath('0.invoice_id', $sale['id'])
+            ->assertJsonPath('0.issued_by.id', $this->ownerA->id)
+            ->assertJsonPath('0.discounted_by.id', $this->ownerA->id);
+    }
+
+    public function test_same_party_customer_offset_and_opening_ledger(): void
+    {
+        $this->openShift($this->storeA);
+        $variant = $this->seedVariant($this->storeA, 'SAME-SKU', cost: 20, sale: 80, qty: 5);
+
+        $created = $this->asStore($this->tokenA, $this->storeA)
+            ->postJson('/api/v1/customers', [
+                'name' => 'عميل افتتاحي',
+                'credit_limit' => 5000,
+                'opening_balance' => 150,
+            ])
+            ->assertCreated()
+            ->json('data');
+
+        $this->assertEquals('150.00', $created['current_balance']);
+        $this->assertTrue(
+            \App\Models\FinancialLedgerEntry::withoutGlobalScopes()
+                ->where('customer_id', $created['id'])
+                ->where('debit', 150)
+                ->exists()
+        );
+
+        $customer = Customer::withoutGlobalScopes()->find($created['id']);
+        $sale = $this->postInvoice($this->tokenA, [
+            'type' => 'sale',
+            'counterparty_id' => $customer->id,
+            'items' => [['product_variant_id' => $variant->id, 'quantity' => 2, 'unit_price' => 80]],
+        ]);
+        $this->postInvoice($this->tokenA, [
+            'type' => 'sales_return',
+            'counterparty_id' => $customer->id,
+            'reference_invoice_id' => $sale['id'],
+            'items' => [['product_variant_id' => $variant->id, 'quantity' => 1, 'unit_price' => 80]],
+        ]);
+
+        $before = Customer::withoutGlobalScopes()->find($customer->id)->current_balance;
+        $this->asStore($this->tokenA, $this->storeA)
+            ->withHeader('Idempotency-Key', 'same-party-1')
+            ->postJson('/api/v1/settlements/offset', [
+                'customer_id' => $customer->id,
+                'amount' => 80,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.customer_id', $customer->id)
+            ->assertJsonPath('data.manufacturer_id', null);
+
+        $this->assertEquals($before, Customer::withoutGlobalScopes()->find($customer->id)->current_balance);
+        $this->asStore($this->tokenA, $this->storeA)
+            ->getJson('/api/v1/invoices/'.$sale['id'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'partially_paid')
+            ->assertJsonPath('data.remaining_amount', '80.00');
+    }
+
+    public function test_token_list_and_revoke(): void
+    {
+        $listed = $this->withToken($this->tokenA)
+            ->getJson('/api/v1/auth/tokens')
+            ->assertOk()
+            ->json('data');
+
+        $this->assertNotEmpty($listed);
+        $tokenId = $listed[0]['id'];
+
+        $this->withToken($this->tokenA)
+            ->deleteJson('/api/v1/auth/tokens/'.$tokenId)
+            ->assertOk();
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($this->tokenA)
+            ->getJson('/api/v1/me')
+            ->assertUnauthorized();
     }
 
     private function postInvoice(string $token, array $payload): array

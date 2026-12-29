@@ -12,7 +12,10 @@ use Illuminate\Support\Facades\Auth;
 
 class StockPoster
 {
-    public function __construct(private CurrentStore $currentStore) {}
+    public function __construct(
+        private CurrentStore $currentStore,
+        private DailyVariantSummaryWriter $dailySummaries,
+    ) {}
 
     public function lockBalance(int $variantId): StockBalance
     {
@@ -82,6 +85,16 @@ class StockPoster
         };
 
         $balance->save();
+
+        $this->dailySummaries->record(
+            $variant->id,
+            $manufacturerId,
+            $payload['business_date'],
+            $type,
+            $direction,
+            $qty,
+            (int) $balance->on_hand,
+        );
 
         if ($type === 'purchase_in') {
             $this->applyPurchaseCost($variant, $balance->on_hand - $qty, $qty, $payload['unit_cost'] ?? $variant->default_cost_price);

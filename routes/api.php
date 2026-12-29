@@ -19,6 +19,8 @@ Route::prefix('v1')->group(function () {
 
     Route::middleware('auth:sanctum')->group(function () {
         Route::post('/auth/logout', [AuthController::class, 'logout']);
+        Route::get('/auth/tokens', [AuthController::class, 'tokens']);
+        Route::delete('/auth/tokens/{token}', [AuthController::class, 'revokeToken']);
         Route::get('/me', [AuthController::class, 'me']);
         Route::get('/stores', [StoreController::class, 'index']);
         Route::post('/stores/switch', [StoreController::class, 'switch']);

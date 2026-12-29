@@ -40,6 +40,9 @@ class PaymentService
         $this->assertFiscalOpen($data['business_date'] ?? now($store->timezone)->toDateString());
 
         $method = $data['method'];
+        if ($method === 'offset' && empty($data['allow_offset'])) {
+            throw new ApiException('Offset payments must use POST /settlements/offset.', 'offset_requires_settlement');
+        }
         if (! in_array($method, self::METHODS, true)) {
             throw new ApiException('Unsupported payment method.', 'invalid_payment_method');
         }
@@ -131,6 +134,7 @@ class PaymentService
             ? InvoiceStatus::Paid
             : InvoiceStatus::PartiallyPaid;
         $invoice->save();
+        app(\App\Services\Reports\AgingCache::class)->refreshInvoiceParty($invoice);
 
         return $row;
     }

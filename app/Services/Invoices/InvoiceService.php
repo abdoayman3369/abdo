@@ -18,6 +18,7 @@ use App\Services\Cash\ShiftService;
 use App\Services\Inventory\StockPoster;
 use App\Services\Ledger\LedgerPoster;
 use App\Services\Payments\PaymentService;
+use App\Services\Reports\AgingCache;
 use App\Services\Reports\DailySummaryService;
 use App\Services\Tenancy\CurrentStore;
 use App\Support\ApiException;
@@ -38,6 +39,7 @@ class InvoiceService
         private PaymentService $payments,
         private ShiftService $shifts,
         private DailySummaryService $summaries,
+        private AgingCache $aging,
         private AuditLogger $audit,
     ) {}
 
@@ -207,6 +209,7 @@ class InvoiceService
             $invoice->voided_at = now();
             $invoice->void_reason = $reason;
             $invoice->save();
+            $this->aging->refreshInvoiceParty($invoice);
             $this->audit->record('invoice.voided', $invoice, $before, $invoice->fresh()->toArray());
 
             return $invoice->fresh('items');
@@ -329,6 +332,9 @@ class InvoiceService
         $invoice->issued_by = Auth::id();
         $invoice->issued_at = now();
         $invoice->posted_at = now();
+        if (Money::cmp($invoice->discount, 0) > 0) {
+            $invoice->discounted_by = Auth::id();
+        }
         $invoice->shift_id = $shiftId;
         $invoice->paid_amount = 0;
         $invoice->remaining_amount = $invoice->total;
@@ -336,6 +342,7 @@ class InvoiceService
         $this->transition($invoice, InvoiceStatus::Draft->value, InvoiceStatus::Posted->value, 'posted');
 
         $this->bumpSummary($invoice, $businessDate, reverse: false, cogs: $cogs);
+        $this->aging->refreshInvoiceParty($invoice);
 
         if (! empty($data['payment'])) {
             $payment = $data['payment'];

@@ -3,36 +3,35 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\V1\Party\StoreCustomerRequest;
+use App\Http\Requests\Api\V1\Party\StoreManufacturerRequest;
+use App\Http\Requests\Api\V1\Party\UpdateCustomerRequest;
+use App\Http\Requests\Api\V1\Party\UpdateManufacturerRequest;
 use App\Http\Resources\Api\V1\CustomerResource;
 use App\Http\Resources\Api\V1\ManufacturerResource;
+use App\Http\Resources\Api\V1\MessageResource;
+use App\Http\Resources\Api\V1\StatementResource;
 use App\Models\Customer;
 use App\Models\Manufacturer;
 use App\Services\Ledger\LedgerPoster;
 use App\Services\Reports\ReportService;
 use App\Services\Tenancy\CurrentStore;
 use App\Support\Money;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class PartyController extends Controller
 {
     public function manufacturers()
     {
+        $this->authorize('viewAny', Manufacturer::class);
+
         return ManufacturerResource::collection(Manufacturer::query()->orderBy('name')->get());
     }
 
-    public function storeManufacturer(Request $request, LedgerPoster $ledger, CurrentStore $currentStore)
+    public function storeManufacturer(StoreManufacturerRequest $request, LedgerPoster $ledger, CurrentStore $currentStore)
     {
-        $data = $request->validate([
-            'name' => ['required', 'string'],
-            'contact_name' => ['nullable', 'string'],
-            'phone' => ['nullable', 'string'],
-            'tax_id' => ['nullable', 'string'],
-            'commercial_id' => ['nullable', 'string'],
-            'opening_balance' => ['nullable', 'numeric'],
-            'payment_terms' => ['nullable', 'string'],
-            'notes' => ['nullable', 'string'],
-        ]);
+        $this->authorize('create', Manufacturer::class);
+        $data = $request->validated();
 
         $manufacturer = DB::transaction(function () use ($data, $ledger, $currentStore) {
             $opening = Money::of($data['opening_balance'] ?? 0);
@@ -62,51 +61,47 @@ class PartyController extends Controller
 
     public function showManufacturer(Manufacturer $manufacturer)
     {
+        $this->authorize('view', $manufacturer);
+
         return new ManufacturerResource($manufacturer);
     }
 
-    public function updateManufacturer(Request $request, Manufacturer $manufacturer)
+    public function updateManufacturer(UpdateManufacturerRequest $request, Manufacturer $manufacturer)
     {
-        $manufacturer->update($request->validate([
-            'name' => ['sometimes', 'string'],
-            'contact_name' => ['nullable', 'string'],
-            'phone' => ['nullable', 'string'],
-            'tax_id' => ['nullable', 'string'],
-            'commercial_id' => ['nullable', 'string'],
-            'payment_terms' => ['nullable', 'string'],
-            'notes' => ['nullable', 'string'],
-            'is_active' => ['sometimes', 'boolean'],
-        ]));
+        $this->authorize('update', $manufacturer);
+        $manufacturer->update($request->validated());
 
         return new ManufacturerResource($manufacturer);
     }
 
     public function destroyManufacturer(Manufacturer $manufacturer)
     {
+        $this->authorize('delete', $manufacturer);
         $manufacturer->delete();
 
-        return response()->json(['message' => 'Deleted.']);
+        return new MessageResource(['message' => 'Deleted.']);
     }
 
     public function manufacturerStatement(Manufacturer $manufacturer, ReportService $reports)
     {
-        return $reports->statement('manufacturer', $manufacturer->id);
+        $this->authorize('view', $manufacturer);
+        $statement = $reports->statement('manufacturer', $manufacturer->id);
+        $statement['party'] = (new ManufacturerResource($statement['party']))->resolve();
+
+        return new StatementResource($statement);
     }
 
     public function customers()
     {
+        $this->authorize('viewAny', Customer::class);
+
         return CustomerResource::collection(Customer::query()->orderBy('name')->get());
     }
 
-    public function storeCustomer(Request $request, LedgerPoster $ledger, CurrentStore $currentStore)
+    public function storeCustomer(StoreCustomerRequest $request, LedgerPoster $ledger, CurrentStore $currentStore)
     {
-        $data = $request->validate([
-            'name' => ['required', 'string'],
-            'phone' => ['nullable', 'string'],
-            'address' => ['nullable', 'string'],
-            'credit_limit' => ['nullable', 'numeric'],
-            'opening_balance' => ['nullable', 'numeric'],
-        ]);
+        $this->authorize('create', Customer::class);
+        $data = $request->validated();
 
         $customer = DB::transaction(function () use ($data, $ledger, $currentStore) {
             $opening = Money::of($data['opening_balance'] ?? 0);
@@ -137,31 +132,33 @@ class PartyController extends Controller
 
     public function showCustomer(Customer $customer)
     {
+        $this->authorize('view', $customer);
+
         return new CustomerResource($customer);
     }
 
-    public function updateCustomer(Request $request, Customer $customer)
+    public function updateCustomer(UpdateCustomerRequest $request, Customer $customer)
     {
-        $customer->update($request->validate([
-            'name' => ['sometimes', 'string'],
-            'phone' => ['nullable', 'string'],
-            'address' => ['nullable', 'string'],
-            'credit_limit' => ['nullable', 'numeric'],
-            'is_active' => ['sometimes', 'boolean'],
-        ]));
+        $this->authorize('update', $customer);
+        $customer->update($request->validated());
 
         return new CustomerResource($customer);
     }
 
     public function destroyCustomer(Customer $customer)
     {
+        $this->authorize('delete', $customer);
         $customer->delete();
 
-        return response()->json(['message' => 'Deleted.']);
+        return new MessageResource(['message' => 'Deleted.']);
     }
 
     public function customerStatement(Customer $customer, ReportService $reports)
     {
-        return $reports->statement('customer', $customer->id);
+        $this->authorize('view', $customer);
+        $statement = $reports->statement('customer', $customer->id);
+        $statement['party'] = (new CustomerResource($statement['party']))->resolve();
+
+        return new StatementResource($statement);
     }
 }
